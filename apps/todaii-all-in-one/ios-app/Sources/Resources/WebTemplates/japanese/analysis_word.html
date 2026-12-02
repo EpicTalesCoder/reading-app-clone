@@ -1,0 +1,319 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+        <style id="furigana-config"></style>
+        <style id="show-highlight"></style>
+        <style type='text/css'>
+            body {
+                font-family: <fontFamily>;
+                color: <bodyColor>;
+                font-size: <myFontSize>;
+                line-height: normal;
+                letter-spacing: <myLetterSpacing>px;
+                margin: 0px;
+            }
+        
+            a {
+                color: <linkColor>;
+                text-decoration: none;
+            }
+        
+            rt {
+                color: <rubyColor>;
+                -webkit-touch-callout: none; /* iOS Safari */
+                -webkit-user-select: none; /* Safari */
+                -khtml-user-select: none; /* Konqueror HTML */
+                -moz-user-select: none; /* Firefox */
+                -ms-user-select: none; /* Internet Explorer/Edge */
+                user-select: none; /* Non-fixed */
+            }
+        
+            ruby {
+                line-height: 125%;
+                text-align: center;
+            }
+        
+
+            img {
+                width: 100%;
+                height: auto;
+            }
+            
+            span.jlpt-n5 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #2F8963; /* Safari */
+                text-decoration-color: #2F8963;
+            }
+        
+            span.jlpt-n4 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #1890FF; /* Safari */
+                text-decoration-color: #1890FF;
+            }
+        
+            span.jlpt-n3 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #7550B9; /* Safari */
+                text-decoration-color: #7550B9;
+            }
+        
+            span.jlpt-n2 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #FADB14; /* Safari */
+                text-decoration-color: #FADB14;
+            }
+        
+            span.jlpt-n1 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #FF4D4F; /* Safari */
+                text-decoration-color: #FF4D4F;
+            }
+            
+            span.unknown {
+                text-decoration: underline;
+                -webkit-text-decoration-color: <rubyColor>; /* Safari */
+                text-decoration-color: <rubyColor>;
+            }
+            /*
+             tag span tag bg colors
+             */
+            span.red {
+                background-color: rgb(249, 114, 107, 0.5);
+            }
+            span.orange {
+                background-color: rgb(251, 186, 68, 0.5);
+            }
+            span.yellow {
+                background-color: rgb(253, 229, 69, 0.5);
+            }
+            span.green {
+                background-color: rgb(99, 253, 121, 0.5);
+            }
+            span.blue {
+                background-color: rgb(68, 164, 255, 0.5);
+            }
+            span.purple {
+                background-color: rgb(214, 132, 255, 0.5);
+            }
+            span.gray {
+                background-color: rgb(180, 180, 184, 0.5);
+            }
+            
+            @keyframes mymove {
+              from {background-color: <marks-color>;}
+              to {background-color: transparent;}
+            }
+            
+        </style>
+    </head>
+    <body>
+
+        <news_body>
+            
+        <script type="text/javascript">
+            
+            function setupWKWebViewJavascriptBridge(callback) {
+                if (window.WKWebViewJavascriptBridge) { return callback(WKWebViewJavascriptBridge); }
+                if (window.WKWVJBCallbacks) { return window.WKWVJBCallbacks.push(callback); }
+                window.WKWVJBCallbacks = [callback];
+                window.webkit.messageHandlers.iOS_Native_InjectJavascript.postMessage(null)
+            }
+            
+            setupWKWebViewJavascriptBridge(function(bridge) {
+                 /* Initialize your app here */
+                 bridge.registerHandler('enableFurigana', function(data, callback) {
+                    clearStateRuby();
+                    var style = "";
+                    var level = data['level'];
+                    if (level && level < 5) {
+                        for(var i = 5; i > level; i--){
+                            style += "span.jlpt-n" + i + " rt { display: none; }";
+                            style += "ruby:has(rb span.jlpt-n" + i + ") rt { display: none !important; visibility: hidden !important; }";
+                        }
+                    }
+                
+                    document.getElementById("furigana-config").innerHTML = style;
+                 });
+                 
+                 bridge.registerHandler('disableFurigana', function() {
+                    clearStateRuby();
+                    document.getElementById("furigana-config").innerHTML = "rt { display: none; }";
+                 });
+                 
+                 bridge.registerHandler('enableUnderLine', function(data, callback) {
+                    var style = "";
+                    var level = data['level'];
+                    if (level && level < 5) {
+                        for(var i = 5; i > level; i--){
+                            style += "span.jlpt-n" + i + " { text-decoration: unset !important; } ";
+                        }
+                    }
+                    style += ".colorL { color: #f39c12; } .colorC { color: #387ef5; } .colorN { color: #2ecc71; }";
+                    document.getElementById("show-highlight").innerHTML = style;
+                 });
+                 
+                 bridge.registerHandler('disableUnderLine', function() {
+                    document.getElementById("show-highlight").innerHTML = "a.dicWin { color: <bodyColor> !important; } span { text-decoration: unset !important; } div.level-intro { display: none; }";
+                 });
+                                         
+                 bridge.registerHandler('registerRubyEvent', function(data, callback) {
+                    this.enableSelectWhenClick = data["enable"];
+                    registerRubyEvent(this.enableSelectWhenClick);
+                 });
+                 
+                 bridge.registerHandler('highlightMarks', function(data, callback) {
+                    var index = data['index'];
+                    highlightMarks(index);
+                 });
+                                         
+         });
+           
+       function clearStateRuby () {
+           var rubyTags = document.getElementsByTagName("ruby");
+           if (rubyTags == null) {
+               return;
+           }
+           
+           for (var i = 0; i < rubyTags.length; i++) {
+               var rtTags = rubyTags[i].getElementsByTagName("rt");
+               if (rtTags == null || rtTags.length == 0) {
+                   break;
+               }
+               
+               var firstRt = rtTags[0];
+               firstRt.style.display = "";
+           }
+       }
+        
+        function registerRubyEvent(enable) {
+            var rubyTags = document.getElementsByTagName("ruby");
+            if (rubyTags == null) {
+                return;
+            }
+            
+            for (var i = 0; i < rubyTags.length; i++) {
+                var fun = enable ? null : function() {
+                    var rtTags = this.getElementsByTagName("rt");
+                    if (rtTags == null || rtTags.length == 0) {
+                       return;
+                    }
+                    
+                    var firstRt = rtTags[0];
+                    var curStyle = firstRt.currentStyle ? firstRt.currentStyle.display : getComputedStyle(firstRt, null).display;
+                    if (curStyle == "block") {
+                       firstRt.style.display = "none";
+                    } else {
+                       firstRt.style.display = "block";
+                    }
+                }.bind(rubyTags[i]);
+    
+                rubyTags[i].addEventListener("click", fun);
+                 
+                 var spanTags = rubyTags[i].getElementsByTagName("span");
+                 if (spanTags != null && spanTags.length > 0) {
+                     if (spanTags[0].className != "news-font") {
+                         spanTags[0].addEventListener("click", null);
+                     }
+                 }
+            }
+        }
+                
+        function getHTMLOfSelection() {
+            var range;
+            if (document.selection && document.selection.createRange) {
+                range = document.selection.createRange();
+                return range.htmlText;
+            } else if (window.getSelection) {
+                var selection = window.getSelection();
+                if (selection.rangeCount > 0) {
+                    range = selection.getRangeAt(0);
+                    var clonedSelection = range.cloneContents();
+                    var div = document.createElement('div');
+                    div.appendChild(clonedSelection);
+                    return div.innerHTML;
+                } else {
+                    return '';
+                }
+            } else {
+                return '';
+            }
+        }
+        
+        var enableSelectWhenClick = false;
+        function selectElement(event) {
+            if (!enableSelectWhenClick) { return; }
+            
+            var element = event.currentTarget
+            if (window.getSelection) {
+                var sel = window.getSelection();
+                if (sel.rangeCount > 0) {
+                  sel.removeAllRanges();
+                }
+                var range = document.createRange();
+                range.selectNodeContents(element);
+                sel.addRange(range);
+            } else if (document.selection) {
+                var textRange = document.body.createTextRange();
+                textRange.moveToElementText(element);
+                textRange.select();
+            }
+        }
+        
+        document.addEventListener('selectionchange', function() {
+          var range, content = '', rect;
+          if (document.selection && document.selection.createRange) {
+          content = range.htmlText;
+          } else if (window.getSelection) {
+          var selection = window.getSelection();
+          if (selection.rangeCount > 0) {
+          range = selection.getRangeAt(0);
+          rect = range.getBoundingClientRect();
+          var clonedSelection = range.cloneContents();
+          var div = document.createElement('div');
+          div.appendChild(clonedSelection);
+          content = div.innerHTML;
+          }
+          }
+          content = content.replace(/<rt.*?<\/rt>/g, "");
+          content = content.replace(/<.*?>/g, "").trim();
+          WKWebViewJavascriptBridge.callHandler("onSelectionChange", {'content':content,'rect':rect}, null);
+        });
+            
+        var lastMarks;
+        function highlightMarks(id) {
+            if (lastMarks != null) {
+                for (var i = 0; i < lastMarks.length; i++) {
+                    var element = lastMarks[i];
+                    element.setAttribute("style", "background-color: transparent; animation: mymove 3s;");
+                }
+            }
+
+            var elements = document.getElementsByClassName("marks-" + id);
+            for (var i = 0; i < elements.length; i++) {
+                var element = elements[i];
+                element.setAttribute("style", "background-color: <marks-color>; border-radius: 2px;");
+            }
+            lastMarks = elements;
+        }
+        
+        var dictWins = document.getElementsByClassName("dicWin");
+        for (var i = 0; i < dictWins.length; i++) {
+            dictWins[i].addEventListener("click", selectElement);
+        }
+        
+        var spans = document.getElementsByTagName("span");
+        for (var i = 0; i < spans.length; i++) {
+            if (spans[i].className == "news-font") {
+                spans[i].addEventListener("click", function() {
+                    WKWebViewJavascriptBridge.callHandler("onNewsFont", null, null);
+                });
+            } else {
+                spans[i].addEventListener("click", selectElement);
+            }
+        }
+
+       </script>
+    </body>
+</html>

@@ -1,0 +1,15 @@
+[japanese:EasyJapaneseNews] size=41,341,376 B cputype=0x100000c (arm64) ncmds=114 sizeofcmds=12816
+  LC_BUILD_VERSION: platform=2 minos=15.1.0 sdk=27.2.0
+  LC_ENCRYPTION_INFO_64: cryptoff=0x692000 cryptsize=0x1000 cryptid=0
+
+[chinese:EasyChineseNews] size=19,977,536 B cputype=0x100000c (arm64) ncmds=176 sizeofcmds=16984
+  LC_BUILD_VERSION: platform=2 minos=15.6.0 sdk=26.4.0
+  LC_ENCRYPTION_INFO_64: cryptoff=0x262000 cryptsize=0x1000 cryptid=0
+
+[korean:EasyKoreanNews] size=19,952,464 B cputype=0x100000c (arm64) ncmds=170 sizeofcmds=16392
+  LC_BUILD_VERSION: platform=2 minos=15.6.0 sdk=26.4.0
+  LC_ENCRYPTION_INFO_64: cryptoff=0x1e3000 cryptsize=0x1000 cryptid=0
+
+[english:EasyEnglishNews] size=45,538,736 B cputype=0x100000c (arm64) ncmds=167 sizeofcmds=16176
+  LC_BUILD_VERSION: platform=2 minos=15.0.0 sdk=26.4.0
+  LC_ENCRYPTION_INFO_64: cryptoff=0x2e6000 cryptsize=0x1000 cryptid=0

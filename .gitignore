@@ -1,0 +1,13 @@
+*.ipa
+*.app/
+*.xcodeproj/
+*.xcarchive/
+*.dSYM/
+DerivedData/
+build/
+sim-build/
+dist-ipa/
+analysis/extracted/
+.DS_Store
+__pycache__/
+*.pyc

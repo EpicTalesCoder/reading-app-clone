@@ -1,0 +1,442 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+        <style id="furigana-config"></style>
+        <style id="show-highlight"></style>
+        <style type='text/css'>
+            
+            @font-face{
+                font-family: '<latinSemiBold>';
+                src: local('<latinSemiBold>'),url('<latinSemiBold>.ttf') format('truetype');
+            }
+            
+            @font-face{
+                font-family: '<latinMedium>';
+                src: url('<latinMedium>.ttf') format('truetype');
+            }
+            
+            @font-face{
+                font-family: '<latinRegular>';
+                src: local('<latinRegular>'),url('<latinRegular>.ttf') format('truetype');
+            }
+            
+            body {
+                font-family: <fontFamily>;
+                color: <bodyColor>;
+                font-size: <myFontSize>;
+                letter-spacing: <myLetterSpacing>px;
+                line-height: <lineHeight>em;
+                margin: 0px;
+                text-underline-offset: 5px;
+            }
+        
+            a {
+                color: <linkColor>;
+                text-decoration: none;
+            }
+        
+            rt {
+                color: <rubyColor>;
+                font-family: <fontFamily>;
+                font-size: <furiganaSize>px;
+            }
+        
+            ruby {
+                line-height: 125%;
+                text-align: center;
+            }
+            
+            .clamp-2-lines {
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+        
+            .news-title {
+                font-size: <titleFontSize>;
+                margin-top: 0px;
+                margin-left: 0px;
+                margin-right: 0px;
+                margin-bottom: 0px;
+                letter-spacing: normal;
+                text-underline-offset: 5px;
+            }
+            
+            .news-date {
+                font-size: 14px;
+                color: grey;
+                margin-bottom: 16px;
+                margin-top: 16px;
+                line-height: normal;
+                letter-spacing: 1px;
+                margin-left: 0px;
+            }
+            
+            .news-font {
+                color: #000;
+                font-weight: 555;
+                font-size: 17px;
+                background-color: #ccc!important;
+                border-left: 4px solid rgb(133, 75, 178);
+                padding: 2px 8px;
+            }
+        
+            img {
+                width: 100%;
+                height: auto;
+            }
+            
+            span.jlpt-n5 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #2F8963; /* Safari */
+                text-decoration-color: #2F8963;
+            }
+        
+            span.jlpt-n4 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #1890FF; /* Safari */
+                text-decoration-color: #1890FF;
+            }
+        
+            span.jlpt-n3 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #7550B9; /* Safari */
+                text-decoration-color: #7550B9;
+            }
+        
+            span.jlpt-n2 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #FADB14; /* Safari */
+                text-decoration-color: #FADB14;
+            }
+        
+            span.jlpt-n1 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: #FF4D4F; /* Safari */
+                text-decoration-color: #FF4D4F;
+            }
+            
+            span.unknown {
+                text-decoration: underline;
+                -webkit-text-decoration-color: <rubyColor>; /* Safari */
+                text-decoration-color: <rubyColor>;
+            }
+            /*
+             tag span tag bg colors
+             */
+            span.red {
+                background-color: rgb(249, 114, 107, 0.5);
+            }
+            span.orange {
+                background-color: rgb(251, 186, 68, 0.5);
+            }
+            span.yellow {
+                background-color: rgb(253, 229, 69, 0.5);
+            }
+            span.green {
+                background-color: rgb(99, 253, 121, 0.5);
+            }
+            span.blue {
+                background-color: rgb(68, 164, 255, 0.5);
+            }
+            span.purple {
+                background-color: rgb(214, 132, 255, 0.5);
+            }
+            span.gray {
+                background-color: rgb(180, 180, 184, 0.5);
+            }
+            
+            @keyframes mymove {
+              from {background-color: <marks-color>;}
+              to {background-color: transparent;}
+            }
+            
+        </style>
+    </head>
+    <body>
+
+        <news_body>
+            
+        <script type="text/javascript">
+            function setFuriganaVisibility(level) {
+                clearStateRuby();
+                level = Math.min(level, 5);
+                let style = level
+                ? Array.from({ length: 5 - level }, (_, i) => {
+                    const n = 5 - i;
+                    return `
+                            span.jlpt-n${n} rt { display: none; }
+                            ruby:has(rb span.jlpt-n${n}) rt { display: none !important; visibility: hidden !important; }
+                        `;
+                }).join("")
+                : "rt { display: none !important; visibility: hidden !important; }";
+                
+                document.getElementById("furigana-config").innerHTML = style;
+            }
+            
+            function setupWKWebViewJavascriptBridge(callback) {
+                if (window.WKWebViewJavascriptBridge) { return callback(WKWebViewJavascriptBridge); }
+                if (window.WKWVJBCallbacks) { return window.WKWVJBCallbacks.push(callback); }
+                window.WKWVJBCallbacks = [callback];
+                window.webkit.messageHandlers.iOS_Native_InjectJavascript.postMessage(null)
+            }
+        
+            setupWKWebViewJavascriptBridge(function(bridge) {
+                 /* Initialize your app here */
+                 bridge.registerHandler('enableFurigana', function(data, callback) {
+                    var level = data['level'];
+                    setFuriganaVisibility(level)
+                    
+                    callback();
+                 });
+                 
+                 bridge.registerHandler('disableFurigana', function(data, callback) {
+                     setFuriganaVisibility(0)
+                    callback();
+                 });
+                 
+                 bridge.registerHandler('enableUnderLine', function(data, callback) {
+                    var style = "";
+                    var level = data['level'];
+                    if (level && level < 5) {
+                        for(var i = 5; i > level; i--){
+                            style += "span.jlpt-n" + i + " { text-decoration: unset !important; } ";
+                        }
+                    }
+                    style += ".colorL { color: #f39c12; } .colorC { color: #387ef5; } .colorN { color: #2ecc71; }";
+                    document.getElementById("show-highlight").innerHTML = style;
+                 });
+                 
+                 bridge.registerHandler('disableUnderLine', function() {
+                    document.getElementById("show-highlight").innerHTML = "a.dicWin { color: <bodyColor> !important; } span { text-decoration: unset !important; } div.level-intro { display: none; }";
+                 });
+                                         
+                 bridge.registerHandler('registerRubyEvent', function(data, callback) {
+                    this.enableSelectWhenClick = data["enable"];
+                    registerRubyEvent(this.enableSelectWhenClick);
+                 });
+                 
+                 bridge.registerHandler('highlightMarks', function(data, callback) {
+                    var index = data['index'];
+                    highlightMarks(index);
+                 });
+                 
+         });
+           
+       function clearStateRuby () {
+           var rubyTags = document.getElementsByTagName("ruby");
+           if (rubyTags == null) {
+               return;
+           }
+           
+           for (var i = 0; i < rubyTags.length; i++) {
+               var rtTags = rubyTags[i].getElementsByTagName("rt");
+               if (rtTags == null || rtTags.length == 0) {
+                   break;
+               }
+               
+               var firstRt = rtTags[0];
+               firstRt.style.display = "";
+           }
+       }
+        
+        function registerRubyEvent(enable) {
+            var rubyTags = document.getElementsByTagName("ruby");
+            if (rubyTags == null) {
+                return;
+            }
+            
+            for (var i = 0; i < rubyTags.length; i++) {
+                var fun = enable ? null : function() {
+                    var rtTags = this.getElementsByTagName("rt");
+                    if (rtTags == null || rtTags.length == 0) {
+                       return;
+                    }
+                    
+                    var firstRt = rtTags[0];
+                    var curStyle = firstRt.currentStyle ? firstRt.currentStyle.display : getComputedStyle(firstRt, null).display;
+                    if (curStyle == "block") {
+                       firstRt.style.display = "none";
+                    } else {
+                       firstRt.style.display = "block";
+                    }
+                }.bind(rubyTags[i]);
+    
+                rubyTags[i].addEventListener("click", fun);
+                 
+                 var spanTags = rubyTags[i].getElementsByTagName("span");
+                 if (spanTags != null && spanTags.length > 0) {
+                     if (spanTags[0].className != "news-font") {
+                         spanTags[0].addEventListener("click", null);
+                     }
+                 }
+            }
+        }
+                
+        function getHTMLOfSelection() {
+            var range;
+            if (document.selection && document.selection.createRange) {
+                range = document.selection.createRange();
+                return range.htmlText;
+            } else if (window.getSelection) {
+                var selection = window.getSelection();
+                if (selection.rangeCount > 0) {
+                    range = selection.getRangeAt(0);
+                    var clonedSelection = range.cloneContents();
+                    var div = document.createElement('div');
+                    div.appendChild(clonedSelection);
+                    return div.innerHTML;
+                } else {
+                    return '';
+                }
+            } else {
+                return '';
+            }
+        }
+        
+        var enableSelectWhenClick = false;
+        function selectElement(event) {
+            if (!enableSelectWhenClick) { return; }
+            
+            var element = event.currentTarget
+            if (window.getSelection) {
+                var sel = window.getSelection();
+                if (sel.rangeCount > 0) {
+                  sel.removeAllRanges();
+                }
+                var range = document.createRange();
+                range.selectNodeContents(element);
+                sel.addRange(range);
+            } else if (document.selection) {
+                var textRange = document.body.createTextRange();
+                textRange.moveToElementText(element);
+                textRange.select();
+            }
+        }
+        
+        let selectionTimeout = null;
+
+        // Text of a node without its furigana, whitespace collapsed (same rule as `content`).
+        function plainText(node) {
+            const clone = node.cloneNode(true);
+            if (clone.querySelectorAll) {
+                clone.querySelectorAll('rt').forEach(rt => rt.remove());
+            }
+            return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+
+        // JLPT level of an underlined word span: 1-5 for `jlpt-nX`, 0 for `unknown`, null otherwise.
+        function spanLevel(element) {
+            if (!element || element.tagName !== 'SPAN' || !element.classList) { return null; }
+            if (element.classList.contains('unknown')) { return 0; }
+            for (let level = 1; level <= 5; level++) {
+                if (element.classList.contains('jlpt-n' + level)) { return level; }
+            }
+            return null;
+        }
+
+        // The underline level of the selection, so the notebook stores the level the reader sees
+        // instead of looking the word up again. Only when the selection is exactly one underlined
+        // word: a part of a word, or several words, has no level of its own (null).
+        function selectionLevel(range, content) {
+            // No single word is this long: skip scanning the spans of a multi-sentence selection.
+            if (content.length > 32) { return null; }
+            let node = range.commonAncestorContainer;
+            if (node && node.nodeType !== Node.ELEMENT_NODE) { node = node.parentElement; }
+            let candidate = null;
+            for (let element = node; element && element !== document.body; element = element.parentElement) {
+                if (spanLevel(element) !== null) { candidate = element; break; }
+            }
+            if (!candidate && node && node.querySelectorAll) {
+                // A whole-word selection can also start above the span (`<ruby>` around it).
+                const hits = Array.from(node.querySelectorAll('span')).filter(span =>
+                    spanLevel(span) !== null && range.intersectsNode(span) && plainText(span) !== '');
+                if (hits.length === 1) { candidate = hits[0]; }
+            }
+            if (!candidate || plainText(candidate) !== content) { return null; }
+            return spanLevel(candidate);
+        }
+
+        document.addEventListener('selectionchange', function () {
+          clearTimeout(selectionTimeout);
+
+          selectionTimeout = setTimeout(() => {
+            const selection = window.getSelection();
+            if (!selection || selection.rangeCount === 0) return;
+
+            const range = selection.getRangeAt(0);
+
+            // iOS: selection.toString() đôi khi rỗng -> đừng return ở đây
+
+            // rect
+            const rect = range.getBoundingClientRect();
+            const rectData = {
+              top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right,
+              width: rect.width, height: rect.height
+            };
+
+            // clone -> remove rt -> lấy text
+            const frag = range.cloneContents();
+            const div = document.createElement('div');
+            div.appendChild(frag);
+
+            // remove furigana
+            div.querySelectorAll('rt').forEach(rt => rt.remove());
+
+            // lấy text
+            let content = (div.textContent || '').replace(/\s+/g, ' ').trim();
+
+            // fallback nếu vẫn rỗng: thử selection.toString()
+            if (!content) {
+              content = (selection.toString() || '').replace(/\s+/g, ' ').trim();
+            }
+
+            if (!content) return;
+
+            const payload = { content: content, rect: rectData };
+            const level = selectionLevel(range, content);
+            if (level !== null) { payload.level = level; }
+
+            WKWebViewJavascriptBridge.callHandler("onSelectionChange", payload, null);
+          }, 30); // coalesces the removeAllRanges/addRange pair of a tap; 80ms was felt as lag
+        });
+        var lastMarks;
+        function highlightMarks(id) {
+            if (lastMarks != null) {
+                for (var i = 0; i < lastMarks.length; i++) {
+                    var element = lastMarks[i];
+                    element.setAttribute("style", "background-color: transparent; animation: mymove 3s;");
+                }
+            }
+
+            var elements = document.getElementsByClassName("marks-" + id);
+            for (var i = 0; i < elements.length; i++) {
+                var element = elements[i];
+                element.setAttribute("style", "background-color: <marks-color>; border-radius: 2px;");
+            }
+            lastMarks = elements;
+        }
+        
+        var dictWins = document.getElementsByClassName("dicWin");
+        for (var i = 0; i < dictWins.length; i++) {
+            dictWins[i].addEventListener("click", selectElement);
+        }
+        
+        var spans = document.getElementsByTagName("span");
+        for (var i = 0; i < spans.length; i++) {
+            if (spans[i].className == "news-font") {
+                spans[i].addEventListener("click", function() {
+                    WKWebViewJavascriptBridge.callHandler("onNewsFont", null, null);
+                });
+            } else {
+                spans[i].addEventListener("click", selectElement);
+            }
+        }
+        setFuriganaVisibility(<initFuriganaLevel>);
+       </script>
+    </body>
+</html>

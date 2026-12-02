@@ -1,0 +1,227 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            
+            <style id="level-config"></style>
+            <style id="show-highlight"></style>
+            <style type='text/css'>
+                body {
+                    font-size: <myFontSize>px;
+                    font-family: "<fontFamily>";
+                }
+            
+            a {
+                color: <linkColor>;
+                text-decoration: none;
+            }
+            
+            ul {
+                list-style-type: none;
+                margin: 0;
+                padding: 0;
+            }
+            
+            li.ja {
+                line-height: 200%;
+                letter-spacing: <myLetterSpacing>px;
+                padding-left: 4px;
+                padding-right: 4px;
+                color: <bodyColor>;
+            }
+            
+            li.other {
+                line-height: 150%;
+                letter-spacing: 1px;
+                color: gray;
+                padding-left: 4px;
+                padding-right: 4px;
+            }
+            
+            textarea {
+                font-size: <myFontSize>px;
+                color: gray;
+                padding-left: 4px;
+                padding-right: 4px;
+                width: 97%;
+            }
+            
+            img {
+                width: 100%;
+                height: auto;
+            }
+            
+            span.topik-1 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: rgb(46, 204, 113); /* Safari */
+                text-decoration-color: rgb(46, 204, 113);
+            }
+        
+            span.topik-2 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: rgb(25, 115, 232); /* Safari */
+                text-decoration-color: rgb(25, 115, 232);
+            }
+        
+        </style>
+            
+    </head>
+    <body>
+        <ul>
+            <news_body>
+        </ul>
+        
+        <script type="text/javascript">
+            function setupWKWebViewJavascriptBridge(callback) {
+                if (window.WKWebViewJavascriptBridge) { return callback(WKWebViewJavascriptBridge); }
+                if (window.WKWVJBCallbacks) { return window.WKWVJBCallbacks.push(callback); }
+                window.WKWVJBCallbacks = [callback];
+                window.webkit.messageHandlers.iOS_Native_InjectJavascript.postMessage(null)
+            }
+        
+            setupWKWebViewJavascriptBridge(function(bridge) {
+                 /* Initialize your app here */
+            
+                 bridge.registerHandler('enableUnderLine', function(data, callback) {
+                    var style = "";
+                    var level = data['level'];
+                    if (level && level > 1) {
+                        for(var i = 1; i < level; i++){
+                            style += "span.topik-" + i + " { text-decoration: unset !important; } ";
+                        }
+                    }
+                    document.getElementById("show-highlight").innerHTML = style;
+                 });
+             
+                bridge.registerHandler('disableUnderLine', function() {
+                   document.getElementById("show-highlight").innerHTML = "a.dicWin { color: <bodyColor> !important; } span { text-decoration: unset !important; }";
+                });
+                                         
+                bridge.registerHandler('checkInput', function(data, responseCallback) {
+                    var inputs = document.getElementsByTagName("textarea");
+                    var isSaveTemp = data['isSaveTemp'];
+
+                    if (inputs == null) {
+                       return;
+                    }
+
+                    var result = {};
+
+                    for (var i = 0; i < inputs.length; i++) {
+                        if (inputs[i].value == "") {
+                            if (!isSaveTemp) {
+                                inputs[i].focus();
+                                break;
+                            }
+                        } else {
+                            var content = inputs[i].value;
+                            result[i] = content.replace(/'/g, "`");
+                        }
+                    }
+                    responseCallback(result);
+                });
+                                              
+                bridge.registerHandler('moveFocus', function(data, responseCallback) {
+                    var i = data["moveFocus"];
+                    document.getElementsByName(i)[0].focus();
+                });
+
+                bridge.registerHandler('autoTranslate', function(data, responseCallback) {
+                    var i = data["currentFocus"];
+                    var translate = data["translate"];
+                    document.getElementsByName(i)[0].value = translate;
+                });
+                                         
+                 bridge.registerHandler('getSelectedContent', function(data, callback) {
+                    var range, content = '', rect;
+                    if (document.selection && document.selection.createRange) {
+                        content = range.htmlText;
+                    } else if (window.getSelection) {
+                        var selection = window.getSelection();
+                        if (selection.rangeCount > 0) {
+                            range = selection.getRangeAt(0);
+                            rect = range.getBoundingClientRect();
+                            var clonedSelection = range.cloneContents();
+                            var div = document.createElement('div');
+                            div.appendChild(clonedSelection);
+                            content = div.innerHTML;
+                        }
+                    }
+                    content = content.replace(/<rt.*?<\/rt>/g, "");
+                    content = content.replace(/<[^<]*?>/g, "").trim();
+                    callback({'content':content,'rect':rect});
+                });
+               
+               bridge.registerHandler('registerRubyEvent', function(data, callback) {
+                  this.enableSelectWhenClick = data["enable"];
+               });
+                                              
+           });
+                                                                                         
+           function onChange(i) {
+               var input = document.getElementsByName(i)[0];
+               WKWebViewJavascriptBridge.callHandler("onChange", {'content':i + "|" + input.value}, null);
+           }
+           
+           function onFocusChange(i) {
+               var element = document.getElementsByClassName("ja")[i];
+               var bodyRect = document.body.getBoundingClientRect(),
+               elemRect = element.getBoundingClientRect(),
+               offset = elemRect.top - bodyRect.top;
+               WKWebViewJavascriptBridge.callHandler("onFocusChange", {'content':i + "|" + offset}, null);
+           }
+        
+            var enableSelectWhenClick = false;
+            function selectElement(event) {
+                if (!enableSelectWhenClick) { return; }
+
+                var element = event.currentTarget
+                if (window.getSelection) {
+                    var sel = window.getSelection();
+                    if (sel.rangeCount > 0) {
+                      sel.removeAllRanges();
+                    }
+                    var range = document.createRange();
+                    range.selectNodeContents(element);
+                    sel.addRange(range);
+                } else if (document.selection) {
+                    var textRange = document.body.createTextRange();
+                    textRange.moveToElementText(element);
+                    textRange.select();
+                }
+            }
+            
+            document.addEventListener('selectionchange', function() {
+              var range, content = '', rect;
+              if (document.selection && document.selection.createRange) {
+              content = range.htmlText;
+              } else if (window.getSelection) {
+              var selection = window.getSelection();
+              if (selection.rangeCount > 0) {
+              range = selection.getRangeAt(0);
+              rect = range.getBoundingClientRect();
+              var clonedSelection = range.cloneContents();
+              var div = document.createElement('div');
+              div.appendChild(clonedSelection);
+              content = div.innerHTML;
+              }
+              }
+              content = content.replace(/<rt.*?<\/rt>/g, "");
+              content = content.replace(/<[^<]*?>/g, "").trim();
+              WKWebViewJavascriptBridge.callHandler("onSelectionChange", {'content':content,'rect':rect}, null);
+            });
+            
+            var dictWins = document.getElementsByClassName("dicWin");
+            for (var i = 0; i < dictWins.length; i++) {
+                dictWins[i].addEventListener("click", selectElement);
+            }
+        
+            var spans = document.getElementsByTagName("span");
+            for (var i = 0; i < spans.length; i++) {
+                spans[i].addEventListener("click", selectElement);
+            }
+
+        </script>
+    </body>
+</html>
+

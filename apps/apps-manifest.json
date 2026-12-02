@@ -1,0 +1,45 @@
+[
+  {
+    "slug": "todaii-all-in-one",
+    "name": "Todaii All-in-One",
+    "bundleId": "com.rebuild.todaiiallinone",
+    "targetDevice": "iPhone XS Max (iPhone11,6 / 414x896 @3x / arm64)",
+    "targetOS": "iOS 16.1.1",
+    "deploymentTarget": "16.0",
+    "signingMode": "unsigned-adhoc-trollstore-sideloadly",
+    "projectSpec": "apps/todaii-all-in-one/ios-app/project.yml",
+    "rebuildVersion": "4.5.8",
+    "rebuildBuild": "565",
+    "status": "verified",
+    "originalSources": [
+      {
+        "track": "japanese",
+        "ipa": "IPA/reading-app/Todaii Japanese-4.5.6.ipa",
+        "bundleId": "mobi.eup.jpnews",
+        "version": "4.5.6",
+        "build": "563"
+      },
+      {
+        "track": "chinese",
+        "ipa": "IPA/reading-app/Todaii Chinese-1.6.8.ipa",
+        "bundleId": "mobi.eup.cnnews",
+        "version": "1.6.8",
+        "build": "93"
+      },
+      {
+        "track": "korean",
+        "ipa": "IPA/reading-app/Todaii Korean-2.2.6.ipa",
+        "bundleId": "mobi.eup.konews",
+        "version": "2.2.6",
+        "build": "46"
+      },
+      {
+        "track": "english",
+        "ipa": "IPA/reading-app/Todaii English-1.9.0.ipa",
+        "bundleId": "mobi.eup.easyenglish",
+        "version": "1.9.0",
+        "build": "109"
+      }
+    ]
+  }
+]

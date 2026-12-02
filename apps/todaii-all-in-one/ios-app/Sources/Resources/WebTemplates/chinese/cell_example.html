@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+        <style type='text/css'>
+            body {
+                font-family: <fontFamily>;
+                color: <bodyColor>;
+                line-height: 2em;
+                letter-spacing: 1.5px;
+            }
+        
+            rt {
+                letter-spacing: 0.5px;
+                line-height: 20px;
+                color: gray;
+            }
+        
+            span.dicWin {
+                text-decoration: underline;
+            }
+        </style>
+    </head>
+    <body>
+        <news_body>
+
+        <script type="text/javascript">
+            function setupWKWebViewJavascriptBridge(callback) {
+                if (window.WKWebViewJavascriptBridge) { return callback(WKWebViewJavascriptBridge); }
+                if (window.WKWVJBCallbacks) { return window.WKWVJBCallbacks.push(callback); }
+                window.WKWVJBCallbacks = [callback];
+                window.webkit.messageHandlers.iOS_Native_InjectJavascript.postMessage(null)
+            }
+        
+            setupWKWebViewJavascriptBridge(function(bridge) {
+                 var dictWins = document.getElementsByClassName("dicWin");
+                 for (var i = 0; i < dictWins.length; i++) {
+                 dictWins[i].addEventListener("click", function (e) {
+                      var contentHtml = e.currentTarget.innerHTML;
+                      var content = '';
+                      
+                      content = contentHtml.replace(/<rt.*?<\/rt>/g, "");
+                      content = content.replace(/<.*?>/g, "");
+                      
+                      content = content.trim();
+                      if (content != '') {
+                          alert(content)
+                          bridge.callHandler("onHighlight", {'content' : content}, null);
+                      }
+                  });
+            }
+         });
+            
+        </script>
+    </body>
+</html>

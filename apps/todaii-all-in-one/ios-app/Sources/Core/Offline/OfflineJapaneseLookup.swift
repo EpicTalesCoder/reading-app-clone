@@ -1,0 +1,230 @@
+import Foundation
+
+// Port of EasyJapaneseNews offline dictionary & JLPT word analyzer
+// Evidence: OfflineData/japanese/{lv_word.json, conjugation.txt, jaen.txt}
+final class OfflineJapaneseLookup {
+    static let shared = OfflineJapaneseLookup()
+
+    private struct RawJLPTWord: Decodable {
+        let level: Int
+        let phonetic: String
+        let word: String
+    }
+
+    private var jlptMap: [String: (level: Int, phonetic: String)]?
+    private var conjugationEntries: [(word: String, reading: String, pos: String)]?
+    private var dictEntries: [(word: String, reading: String, normalized: String)]?
+
+    private init() {}
+
+    private func loadURL(filename: String) -> URL? {
+        if let url = Bundle.main.url(forResource: filename, withExtension: nil, subdirectory: "OfflineData/japanese") {
+            return url
+        }
+        return Bundle.main.url(forResource: filename, withExtension: nil)
+    }
+
+    private func ensureJLPTLoaded() {
+        guard jlptMap == nil else { return }
+        var map: [String: (Int, String)] = [:]
+        if let url = loadURL(filename: "lv_word.json"),
+           let data = try? Data(contentsOf: url),
+           let items = try? JSONDecoder().decode([RawJLPTWord].self, from: data) {
+            for item in items where !item.word.isEmpty {
+                map[item.word] = (item.level, item.phonetic)
+            }
+        }
+        jlptMap = map
+    }
+
+    private func ensureConjugationsLoaded() {
+        guard conjugationEntries == nil else { return }
+        var list: [(String, String, String)] = []
+        if let url = loadURL(filename: "conjugation.txt"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            let tokens = parseQuotedTokens(text)
+            list.reserveCapacity(tokens.count)
+            for token in tokens {
+                let parts = token.split(separator: " ", omittingEmptySubsequences: true)
+                if parts.count >= 3 {
+                    list.append((String(parts[0]), String(parts[1]), String(parts[2])))
+                } else if parts.count == 2 {
+                    list.append((String(parts[0]), "", String(parts[1])))
+                }
+            }
+        }
+        conjugationEntries = list
+    }
+
+    private func ensureDictLoaded() {
+        guard dictEntries == nil else { return }
+        var list: [(String, String, String)] = []
+        if let url = loadURL(filename: "jaen.txt"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            let tokens = parseQuotedTokens(text)
+            list.reserveCapacity(tokens.count)
+            for token in tokens {
+                let parts = token.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+                if let head = parts.first {
+                    let word = String(head)
+                    let reading = parts.count > 1 ? String(parts[1]) : ""
+                    list.append((word, reading, token.lowercased()))
+                }
+            }
+        }
+        dictEntries = list
+    }
+
+    private func parseQuotedTokens(_ raw: String) -> [String] {
+        var out: [String] = []
+        var cur = ""
+        var inQuote = false
+        for ch in raw {
+            if ch == "\"" {
+                if inQuote {
+                    if !cur.isEmpty { out.append(cur) }
+                    cur = ""
+                    inQuote = false
+                } else {
+                    inQuote = true
+                }
+            } else if inQuote {
+                cur.append(ch)
+            }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+
+    func jlptLevel(for word: String) -> Int? {
+        ensureJLPTLoaded()
+        return jlptMap?[word]?.level
+    }
+
+    var jlptWordCount: Int {
+        ensureJLPTLoaded()
+        return jlptMap?.count ?? 0
+    }
+
+    func search(query: String, limit: Int = 25) -> [UnifiedDictEntry] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        ensureJLPTLoaded()
+        ensureDictLoaded()
+        ensureConjugationsLoaded()
+
+        var hits: [UnifiedDictEntry] = []
+        var seen = Set<String>()
+
+        if let hit = jlptMap?[query] {
+            seen.insert(query)
+            hits.append(UnifiedDictEntry(
+                word: query,
+                phonetic: hit.phonetic,
+                mean: "JLPT N\(hit.level) core vocabulary (offline JLPT index)",
+                extraNote: "Reading: \(hit.phonetic)",
+                levelBadge: "N\(hit.level)",
+                track: .japanese
+            ))
+        }
+
+        if let dict = dictEntries {
+            for item in dict where hits.count < limit {
+                if item.word.lowercased() == q || item.normalized.contains(q) {
+                    if seen.insert(item.word).inserted {
+                        let lvl = jlptMap?[item.word]?.level
+                        hits.append(UnifiedDictEntry(
+                            word: item.word,
+                            phonetic: item.reading,
+                            mean: item.reading.isEmpty ? "Japanese headword" : "Reading: \(item.reading)",
+                            extraNote: lvl.map { "JLPT N\($0)" } ?? "Offline jaen lexicon",
+                            levelBadge: lvl.map { "N\($0)" },
+                            track: .japanese
+                        ))
+                    }
+                }
+            }
+        }
+        return hits
+    }
+
+    // Port of EasyJapaneseNews.ConjugObj (conjugation.txt POS tags: vs, v5k, v5s, v5r, v1, adj-i, etc.)
+    func conjugate(verb query: String) -> ConjugationRuleInfo? {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return nil }
+        ensureConjugationsLoaded()
+        let matched = conjugationEntries?.first(where: { $0.word == q || $0.reading == q })
+        let pos = matched?.pos ?? (q.hasSuffix("る") ? "v1" : "v5")
+        let reading = matched?.reading ?? ""
+
+        var forms: [(String, String)] = [("Dictionary", q)]
+        if pos == "vs" {
+            let base = q.hasSuffix("する") ? String(q.dropLast(2)) : q
+            forms += [
+                ("Masu (Polite)", "\(base)します"),
+                ("Negative (Nai)", "\(base)しない"),
+                ("Past (Ta)", "\(base)した"),
+                ("Te-form", "\(base)して"),
+                ("Potential", "\(base)できる"),
+                ("Passive", "\(base)される"),
+                ("Causative", "\(base)させる"),
+                ("Imperative", "\(base)しろ / \(base)せよ")
+            ]
+        } else if pos.hasPrefix("v1") || q.hasSuffix("る") && pos != "v5r" {
+            let stem = q.count > 1 ? String(q.dropLast()) : q
+            forms += [
+                ("Masu (Polite)", "\(stem)ます"),
+                ("Negative (Nai)", "\(stem)ない"),
+                ("Past (Ta)", "\(stem)た"),
+                ("Te-form", "\(stem)て"),
+                ("Potential", "\(stem)られる"),
+                ("Passive", "\(stem)られる"),
+                ("Causative", "\(stem)させる"),
+                ("Volitional", "\(stem)よう")
+            ]
+        } else {
+            let suffix = q.last
+            let stem = String(q.dropLast())
+            let map: [Character: (i: String, a: String, te: String, e: String, o: String)] = [
+                "く": ("き", "か", "いて", "け", "こう"),
+                "ぐ": ("ぎ", "が", "いで", "げ", "ごう"),
+                "す": ("し", "さ", "して", "せ", "そう"),
+                "つ": ("ち", "た", "って", "て", "とう"),
+                "ぬ": ("に", "な", "んで", "ね", "のう"),
+                "ぶ": ("び", "ば", "んで", "べ", "ぼう"),
+                "む": ("み", "ま", "んで", "め", "もう"),
+                "る": ("り", "ら", "って", "れ", "ろう"),
+                "う": ("い", "わ", "って", "え", "おう")
+            ]
+            if let s = suffix, let row = map[s] {
+                forms += [
+                    ("Masu (Polite)", "\(stem)\(row.i)ます"),
+                    ("Negative (Nai)", "\(stem)\(row.a)ない"),
+                    ("Te-form", "\(stem)\(row.te)"),
+                    ("Past (Ta)", "\(stem)\(row.te.replacingOccurrences(of: "て", with: "た").replacingOccurrences(of: "で", with: "だ"))"),
+                    ("Potential", "\(stem)\(row.e)る"),
+                    ("Passive", "\(stem)\(row.a)れる"),
+                    ("Volitional", "\(stem)\(row.o)")
+                ]
+            }
+        }
+        return ConjugationRuleInfo(dictionaryForm: q, reading: reading, verbClass: pos, forms: forms)
+    }
+
+    // Port of EasyJapaneseNews.JapaneseAnalysisHelper (article JLPT N5-N1 level counts)
+    func analyzeArticleJLPTDistribution(text: String) -> [String: Int] {
+        ensureJLPTLoaded()
+        guard let map = jlptMap, !text.isEmpty else { return [:] }
+        var counts: [String: Int] = ["N5": 0, "N4": 0, "N3": 0, "N2": 0, "N1": 0]
+        let tagger = NSLinguisticTagger(tagSchemes: [.tokenType], options: 0)
+        tagger.string = text
+        tagger.enumerateTags(in: NSRange(location: 0, length: text.utf16.count), unit: .word, scheme: .tokenType, options: [.omitPunctuation, .omitWhitespace]) { _, tokenRange, _ in
+            let token = (text as NSString).substring(with: tokenRange)
+            if let hit = map[token] {
+                let key = "N\(hit.level)"
+                counts[key, default: 0] += 1
+            }
+        }
+        return counts
+    }
+}

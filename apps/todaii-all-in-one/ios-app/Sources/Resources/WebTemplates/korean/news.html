@@ -1,0 +1,229 @@
+<!doctype html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+        <style id="level-config"></style>
+        <style id="show-highlight"></style>
+        <style type='text/css'>
+            body {
+                font-family: "<fontFamily>";
+                color: <bodyColor>;
+                font-size: <myFontSize>;
+                line-height: 1.5em;
+                letter-spacing: <myLetterSpacing>px;
+            }
+        
+            a {
+                color: <linkColor>;
+                text-decoration: none;
+            }
+        
+            .news-title {
+                font-size: 120%;
+            }
+        
+            .news-date {
+                font-size: 80%;
+                color: grey;
+                margin-bottom: 20px;
+                line-height: normal;
+                letter-spacing: 1px;
+            }
+        
+            .news-font {
+                color: #000;
+                font-weight: 555;
+                background-color: #ccc!important;
+                border-left: 4px solid rgb(133, 75, 178);
+                padding: 2px 8px;
+            }
+        
+            .news-source {
+                font-size: 80%;
+                color: grey;
+                text-align: right;
+                margin-top: 16px;
+                margin-bottom: 20px;
+                line-height: normal;
+                letter-spacing: normal;
+            }
+        
+            img {
+                width: 100%;
+                height: auto;
+            }
+        
+            span.topik-1 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: rgb(46, 204, 113); /* Safari */
+                text-decoration-color: rgb(46, 204, 113);
+            }
+        
+            span.topik-2 {
+                text-decoration: underline;
+                -webkit-text-decoration-color: rgb(25, 115, 232); /* Safari */
+                text-decoration-color: rgb(25, 115, 232);
+            }
+        
+            .level-intro {
+                border-width: 1px;
+                border-style: dotted;
+                margin-bottom: 10px;
+                margin-top: 5px;
+                padding: 10px 10px;
+            }
+            .level-intro .box-level {
+                display: inline-block;
+                margin-right: 10px;
+            }
+            .level-intro .line-level {
+                width: 20px;
+                height: 8px;
+                display: inline-block;
+            }
+            .level-intro .box-level:last-child {
+                margin-right: 0;
+            }
+            .level-intro .level-1 {
+                margin-left: 5px;
+                background-color: rgb(46, 204, 113);
+            }
+            .level-intro .level-2 {
+                background-color: rgb(25, 115, 232);
+            }
+            
+            /*
+             tag span tag bg colors
+             */
+            span.red {
+                background-color: rgb(249, 114, 107, 0.5);
+            }
+            span.orange {
+                background-color: rgb(251, 186, 68, 0.5);
+            }
+            span.yellow {
+                background-color: rgb(253, 229, 69, 0.5);
+            }
+            span.green {
+                background-color: rgb(99, 253, 121, 0.5);
+            }
+            span.blue {
+                background-color: rgb(68, 164, 255, 0.5);
+            }
+            span.purple {
+                background-color: rgb(214, 132, 255, 0.5);
+            }
+            span.gray {
+                background-color: rgb(180, 180, 184, 0.5);
+            }
+        
+        </style>
+    </head>
+    <body>
+
+        <news_body>
+            
+        <div class="level-intro">
+            <div class="box-level">
+                <div class="line-level level-1"></div>
+                <span>TOPIK I</span>
+            </div>
+            <div class="box-level">
+                <div class="line-level level-2"></div>
+                <span>TOPIK II</span>
+            </div>
+        </div>
+            
+        <script type="text/javascript">
+            
+            function setupWKWebViewJavascriptBridge(callback) {
+                if (window.WKWebViewJavascriptBridge) { return callback(WKWebViewJavascriptBridge); }
+                if (window.WKWVJBCallbacks) { return window.WKWVJBCallbacks.push(callback); }
+                window.WKWVJBCallbacks = [callback];
+                window.webkit.messageHandlers.iOS_Native_InjectJavascript.postMessage(null)
+            }
+        
+            setupWKWebViewJavascriptBridge(function(bridge) {
+                 /* Initialize your app here */
+                 
+                 bridge.registerHandler('enableUnderLine', function(data, callback) {
+                    var style = "";
+                    var level = data['level'];
+                    if (level && level > 1) {
+                        for(var i = 1; i < level; i++) {
+                            style += "span.topik-" + i + " { text-decoration: unset !important; } ";
+                        }
+                    }
+                    document.getElementById("show-highlight").innerHTML = style;
+                 });
+                 
+                 bridge.registerHandler('disableUnderLine', function() {
+                    document.getElementById("show-highlight").innerHTML = "a.dicWin { color: <bodyColor> !important; } span { text-decoration: unset !important; } div.level-intro { display: none; }";
+                 });
+                                         
+                 bridge.registerHandler('registerRubyEvent', function(data, callback) {
+                    this.enableSelectWhenClick = data["enable"];
+                 });
+                                         
+         });
+        
+        var enableSelectWhenClick = false;
+        function selectElement(event) {
+            if (!enableSelectWhenClick) { return; }
+            
+            var element = event.currentTarget
+            if (window.getSelection) {
+                var sel = window.getSelection();
+                if (sel.rangeCount > 0) {
+                  sel.removeAllRanges();
+                }
+                var range = document.createRange();
+                range.selectNodeContents(element);
+                sel.addRange(range);
+            } else if (document.selection) {
+                var textRange = document.body.createTextRange();
+                textRange.moveToElementText(element);
+                textRange.select();
+            }
+        }
+        
+        document.addEventListener('selectionchange', function() {
+          var range, content = '', rect;
+          if (document.selection && document.selection.createRange) {
+          content = range.htmlText;
+          } else if (window.getSelection) {
+          var selection = window.getSelection();
+          if (selection.rangeCount > 0) {
+          range = selection.getRangeAt(0);
+          rect = range.getBoundingClientRect();
+          var clonedSelection = range.cloneContents();
+          var div = document.createElement('div');
+          div.appendChild(clonedSelection);
+          content = div.innerHTML;
+          }
+          }
+          content = content.replace(/<rt.*?<\/rt>/g, "");
+          content = content.replace(/<[^<]*?>/g, "").trim();
+          WKWebViewJavascriptBridge.callHandler("onSelectionChange", {'content':content,'rect':rect}, null);
+        });
+        
+        var dictWins = document.getElementsByClassName("dicWin");
+        for (var i = 0; i < dictWins.length; i++) {
+            dictWins[i].addEventListener("click", selectElement);
+        }
+        
+        var spans = document.getElementsByTagName("span");
+        for (var i = 0; i < spans.length; i++) {
+            if (spans[i].className == "news-font") {
+                spans[i].addEventListener("click", function() {
+                    WKWebViewJavascriptBridge.callHandler("onNewsFont", null, null);
+                });
+            } else {
+                spans[i].addEventListener("click", selectElement);
+            }
+        }
+
+       </script>
+    </body>
+</html>
