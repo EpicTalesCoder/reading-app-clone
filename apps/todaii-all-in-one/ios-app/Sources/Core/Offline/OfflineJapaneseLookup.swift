@@ -208,7 +208,8 @@ final class OfflineJapaneseLookup {
                 ]
             }
         }
-        return ConjugationRuleInfo(dictionaryForm: q, reading: reading, verbClass: pos, forms: forms)
+        let conjugationForms = forms.map { ConjugationForm(name: $0.0, value: $0.1) }
+        return ConjugationRuleInfo(dictionaryForm: q, reading: reading, verbClass: pos, forms: conjugationForms)
     }
 
     // Port of EasyJapaneseNews.JapaneseAnalysisHelper (article JLPT N5-N1 level counts)

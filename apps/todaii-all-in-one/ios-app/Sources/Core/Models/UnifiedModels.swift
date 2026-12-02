@@ -221,11 +221,16 @@ struct KanjiDecompositionInfo: Codable, Equatable {
     let components: [String]
 }
 
+struct ConjugationForm: Equatable {
+    let name: String
+    let value: String
+}
+
 struct ConjugationRuleInfo: Equatable {
     let dictionaryForm: String
     let reading: String
     let verbClass: String
-    let forms: [(name: String, value: String)]
+    let forms: [ConjugationForm]
 }
 
 struct DictGrammarItem: Codable {
