@@ -36,7 +36,7 @@ final class DetailSettingsView: UIViewController {
         furiganaSwitch.addTarget(self, action: #selector(toggleFurigana), for: .valueChanged)
 
         underlineSwitch.isOn = prefs.showUnderlines
-        underlineSwitch.addTarget(self, action: #selector(toggleUnderline), for: .valueChanged)
+        underlineSwitch.addTarget(self, action: #selector(underlineSwitchChanged), for: .valueChanged)
 
         nightSwitch.isOn = prefs.isNightMode
         nightSwitch.addTarget(self, action: #selector(toggleNight), for: .valueChanged)
@@ -79,7 +79,7 @@ final class DetailSettingsView: UIViewController {
         onSettingsUpdated?()
     }
 
-    @objc private func toggleUnderline() {
+    @objc private func underlineSwitchChanged() {
         MyUserDefault.shared.showUnderlines = underlineSwitch.isOn
         onSettingsUpdated?()
     }
