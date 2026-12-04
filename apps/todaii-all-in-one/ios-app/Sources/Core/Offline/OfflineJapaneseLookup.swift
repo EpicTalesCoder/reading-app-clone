@@ -11,6 +11,7 @@ final class OfflineJapaneseLookup {
         let word: String
     }
 
+    private let lock = NSLock()
     private var jlptMap: [String: (level: Int, phonetic: String)]?
     private var conjugationEntries: [(word: String, reading: String, pos: String)]?
     private var dictEntries: [(word: String, reading: String, normalized: String)]?
@@ -24,102 +25,109 @@ final class OfflineJapaneseLookup {
         return Bundle.main.url(forResource: filename, withExtension: nil)
     }
 
-    private func ensureJLPTLoaded() {
-        guard jlptMap == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureJLPTLoaded() -> [String: (level: Int, phonetic: String)] {
+        if let map = jlptMap { return map }
         var map: [String: (Int, String)] = [:]
         if let url = loadURL(filename: "lv_word.json"),
            let data = try? Data(contentsOf: url),
            let items = try? JSONDecoder().decode([RawJLPTWord].self, from: data) {
+            map.reserveCapacity(items.count)
             for item in items where !item.word.isEmpty {
                 map[item.word] = (item.level, item.phonetic)
             }
         }
         jlptMap = map
+        return map
     }
 
-    private func ensureConjugationsLoaded() {
-        guard conjugationEntries == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureConjugationsLoaded() -> [(word: String, reading: String, pos: String)] {
+        if let entries = conjugationEntries { return entries }
         var list: [(String, String, String)] = []
         if let url = loadURL(filename: "conjugation.txt"),
            let text = try? String(contentsOf: url, encoding: .utf8) {
-            let tokens = parseQuotedTokens(text)
-            list.reserveCapacity(tokens.count)
-            for token in tokens {
-                let parts = token.split(separator: " ", omittingEmptySubsequences: true)
-                if parts.count >= 3 {
-                    list.append((String(parts[0]), String(parts[1]), String(parts[2])))
-                } else if parts.count == 2 {
-                    list.append((String(parts[0]), "", String(parts[1])))
+            autoreleasepool {
+                let tokens = parseQuotedTokens(text)
+                list.reserveCapacity(tokens.count)
+                for token in tokens {
+                    let parts = token.split(separator: " ", omittingEmptySubsequences: true)
+                    if parts.count >= 3 {
+                        list.append((String(parts[0]), String(parts[1]), String(parts[2])))
+                    } else if parts.count == 2 {
+                        list.append((String(parts[0]), "", String(parts[1])))
+                    }
                 }
             }
         }
         conjugationEntries = list
+        return list
     }
 
-    private func ensureDictLoaded() {
-        guard dictEntries == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureDictLoaded() -> [(word: String, reading: String, normalized: String)] {
+        if let entries = dictEntries { return entries }
         var list: [(String, String, String)] = []
         if let url = loadURL(filename: "jaen.txt"),
            let text = try? String(contentsOf: url, encoding: .utf8) {
-            let tokens = parseQuotedTokens(text)
-            list.reserveCapacity(tokens.count)
-            for token in tokens {
-                let parts = token.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-                if let head = parts.first {
-                    let word = String(head)
-                    let reading = parts.count > 1 ? String(parts[1]) : ""
-                    list.append((word, reading, token.lowercased()))
+            autoreleasepool {
+                let tokens = parseQuotedTokens(text)
+                list.reserveCapacity(tokens.count)
+                for token in tokens {
+                    let parts = token.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+                    if let head = parts.first {
+                        let word = String(head)
+                        let reading = parts.count > 1 ? String(parts[1]) : ""
+                        list.append((word, reading, token.lowercased()))
+                    }
                 }
             }
         }
         dictEntries = list
+        return list
     }
 
     private func parseQuotedTokens(_ raw: String) -> [String] {
-        var out: [String] = []
-        var cur = ""
-        var inQuote = false
-        for ch in raw {
-            if ch == "\"" {
-                if inQuote {
-                    if !cur.isEmpty { out.append(cur) }
-                    cur = ""
-                    inQuote = false
-                } else {
-                    inQuote = true
-                }
-            } else if inQuote {
-                cur.append(ch)
-            }
-        }
-        if !cur.isEmpty { out.append(cur) }
-        return out
+        let quoteChars = CharacterSet(charactersIn: "\" \n\r\t")
+        let trimmed = raw.trimmingCharacters(in: quoteChars)
+        guard !trimmed.isEmpty else { return [] }
+        return trimmed
+            .components(separatedBy: "\"\"")
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+            .filter { !$0.isEmpty }
     }
 
     func jlptLevel(for word: String) -> Int? {
-        ensureJLPTLoaded()
-        return jlptMap?[word]?.level
+        lock.lock()
+        let map = ensureJLPTLoaded()
+        lock.unlock()
+        return map[word]?.level
     }
 
     var jlptWordCount: Int {
-        ensureJLPTLoaded()
-        return jlptMap?.count ?? 0
+        lock.lock()
+        let count = ensureJLPTLoaded().count
+        lock.unlock()
+        return count
     }
 
     func search(query: String, limit: Int = 25) -> [UnifiedDictEntry] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        let q = trimmed.lowercased()
         guard !q.isEmpty else { return [] }
-        ensureJLPTLoaded()
-        ensureDictLoaded()
-        ensureConjugationsLoaded()
+
+        lock.lock()
+        let jlpt = ensureJLPTLoaded()
+        let dict = ensureDictLoaded()
+        lock.unlock()
 
         var hits: [UnifiedDictEntry] = []
         var seen = Set<String>()
 
-        if let hit = jlptMap?[query] {
-            seen.insert(query)
+        if let hit = jlpt[trimmed] {
+            seen.insert(trimmed)
             hits.append(UnifiedDictEntry(
-                word: query,
+                word: trimmed,
                 phonetic: hit.phonetic,
                 mean: "JLPT N\(hit.level) core vocabulary (offline JLPT index)",
                 extraNote: "Reading: \(hit.phonetic)",
@@ -128,20 +136,36 @@ final class OfflineJapaneseLookup {
             ))
         }
 
-        if let dict = dictEntries {
-            for item in dict where hits.count < limit {
-                if item.word.lowercased() == q || item.normalized.contains(q) {
-                    if seen.insert(item.word).inserted {
-                        let lvl = jlptMap?[item.word]?.level
-                        hits.append(UnifiedDictEntry(
-                            word: item.word,
-                            phonetic: item.reading,
-                            mean: item.reading.isEmpty ? "Japanese headword" : "Reading: \(item.reading)",
-                            extraNote: lvl.map { "JLPT N\($0)" } ?? "Offline jaen lexicon",
-                            levelBadge: lvl.map { "N\($0)" },
-                            track: .japanese
-                        ))
-                    }
+        // Exact headword matches first
+        for item in dict where hits.count < limit {
+            if item.word == trimmed || item.word.lowercased() == q {
+                if seen.insert(item.word).inserted {
+                    let lvl = jlpt[item.word]?.level
+                    hits.append(UnifiedDictEntry(
+                        word: item.word,
+                        phonetic: item.reading,
+                        mean: item.reading.isEmpty ? "Japanese headword" : "Reading: \(item.reading)",
+                        extraNote: lvl.map { "JLPT N\($0)" } ?? "Offline jaen lexicon",
+                        levelBadge: lvl.map { "N\($0)" },
+                        track: .japanese
+                    ))
+                }
+            }
+        }
+
+        // Substring fallback if exact matches didn't fill the limit
+        for item in dict where hits.count < limit {
+            if item.normalized.contains(q) {
+                if seen.insert(item.word).inserted {
+                    let lvl = jlpt[item.word]?.level
+                    hits.append(UnifiedDictEntry(
+                        word: item.word,
+                        phonetic: item.reading,
+                        mean: item.reading.isEmpty ? "Japanese headword" : "Reading: \(item.reading)",
+                        extraNote: lvl.map { "JLPT N\($0)" } ?? "Offline jaen lexicon",
+                        levelBadge: lvl.map { "N\($0)" },
+                        track: .japanese
+                    ))
                 }
             }
         }
@@ -152,8 +176,12 @@ final class OfflineJapaneseLookup {
     func conjugate(verb query: String) -> ConjugationRuleInfo? {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return nil }
-        ensureConjugationsLoaded()
-        let matched = conjugationEntries?.first(where: { $0.word == q || $0.reading == q })
+
+        lock.lock()
+        let entries = ensureConjugationsLoaded()
+        lock.unlock()
+
+        let matched = entries.first(where: { $0.word == q || $0.reading == q })
         let pos = matched?.pos ?? (q.hasSuffix("る") ? "v1" : "v5")
         let reading = matched?.reading ?? ""
 
@@ -214,8 +242,12 @@ final class OfflineJapaneseLookup {
 
     // Port of EasyJapaneseNews.JapaneseAnalysisHelper (article JLPT N5-N1 level counts)
     func analyzeArticleJLPTDistribution(text: String) -> [String: Int] {
-        ensureJLPTLoaded()
-        guard let map = jlptMap, !text.isEmpty else { return [:] }
+        guard !text.isEmpty else { return [:] }
+        lock.lock()
+        let map = ensureJLPTLoaded()
+        lock.unlock()
+        guard !map.isEmpty else { return [:] }
+
         var counts: [String: Int] = ["N5": 0, "N4": 0, "N3": 0, "N2": 0, "N1": 0]
         let tagger = NSLinguisticTagger(tagSchemes: [.tokenType], options: 0)
         tagger.string = text

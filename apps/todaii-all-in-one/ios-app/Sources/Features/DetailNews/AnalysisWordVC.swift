@@ -31,6 +31,7 @@ final class AnalysisWordVC: UIViewController {
     }
 
     deinit {
+        bridge.detach()
         NotificationCenter.default.removeObserver(self)
     }
 

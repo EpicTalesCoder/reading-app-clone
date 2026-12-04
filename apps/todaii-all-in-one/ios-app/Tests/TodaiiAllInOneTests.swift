@@ -180,4 +180,37 @@ final class TodaiiAllInOneTests: XCTestCase {
         XCTAssertEqual(eps[0].title, "Episode 1")
         XCTAssertEqual(eps[0].link, "https://example.com/a.mp3")
     }
+
+    func testConcurrentOfflineDictionaryLookupDoesNotCrash() {
+        let queries: [(TodaiiTrack, String)] = [
+            (.japanese, "食べる"),
+            (.japanese, "日本"),
+            (.chinese, "爱"),
+            (.chinese, "中国"),
+            (.korean, "한국"),
+            (.korean, "사랑"),
+            (.english, "resilient"),
+            (.english, "sustainable")
+        ]
+        DispatchQueue.concurrentPerform(iterations: 16) { idx in
+            let item = queries[idx % queries.count]
+            let hits = OfflineLookupCoordinator.shared.searchOffline(query: item.1, track: item.0)
+            if item.0 == .english {
+                XCTAssertFalse(hits.isEmpty)
+            }
+            if item.0 == .japanese && item.1 == "食べる" {
+                XCTAssertNotNil(OfflineJapaneseLookup.shared.conjugate(verb: "食べる"))
+            }
+        }
+    }
+
+    func testDictionaryLookupSanitizesSpecialCharacters() async {
+        let weird = "50% #1 [test] \"quote\"\n日本/語?a=b"
+        for track in TodaiiTrack.allCases {
+            let hits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: weird, track: track)
+            XCTAssertNotNil(hits)
+        }
+        let emptyHits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: "   \n  ", track: .japanese)
+        XCTAssertTrue(emptyHits.isEmpty)
+    }
 }

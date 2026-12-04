@@ -5,6 +5,7 @@ import Foundation
 final class OfflineKoreanLookup {
     static let shared = OfflineKoreanLookup()
 
+    private let lock = NSLock()
     private var topikMap: [String: Int]?
     private var entries: [(word: String, romaja: String)]?
 
@@ -17,8 +18,9 @@ final class OfflineKoreanLookup {
         return Bundle.main.url(forResource: filename, withExtension: nil)
     }
 
-    private func ensureTopikLoaded() {
-        guard topikMap == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureTopikLoaded() -> [String: Int] {
+        if let map = topikMap { return map }
         var map: [String: Int] = [:]
         if let url = loadURL(filename: "topik.txt"),
            let raw = try? String(contentsOf: url, encoding: .utf8) {
@@ -33,60 +35,67 @@ final class OfflineKoreanLookup {
             }
         }
         topikMap = map
+        return map
     }
 
-    private func ensureEntriesLoaded() {
-        guard entries == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureEntriesLoaded() -> [(word: String, romaja: String)] {
+        if let entries = entries { return entries }
         var list: [(String, String)] = []
         if let url = loadURL(filename: "kovi.txt"),
            let raw = try? String(contentsOf: url, encoding: .utf8) {
-            var cur = ""
-            var inQ = false
-            for ch in raw {
-                if ch == "\"" {
-                    if inQ {
-                        let parts = cur.split(separator: "#", maxSplits: 1)
+            autoreleasepool {
+                let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" \n\r\t"))
+                if !trimmed.isEmpty {
+                    let tokens = trimmed.components(separatedBy: "\"\"")
+                    list.reserveCapacity(tokens.count)
+                    for token in tokens {
+                        let cleanToken = token.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                        let parts = cleanToken.split(separator: "#", maxSplits: 1)
                         if let w = parts.first {
                             let romaja = parts.count > 1 ? String(parts[1]) : ""
                             list.append((String(w), romaja))
                         }
-                        cur = ""
-                        inQ = false
-                    } else {
-                        inQ = true
                     }
-                } else if inQ {
-                    cur.append(ch)
                 }
             }
         }
         entries = list
+        return list
     }
 
     func topikLevel(for word: String) -> Int? {
-        ensureTopikLoaded()
-        return topikMap?[word]
+        lock.lock()
+        let map = ensureTopikLoaded()
+        lock.unlock()
+        return map[word]
     }
 
     var topikWordCount: Int {
-        ensureTopikLoaded()
-        return topikMap?.count ?? 0
+        lock.lock()
+        let count = ensureTopikLoaded().count
+        lock.unlock()
+        return count
     }
 
     func search(query: String, limit: Int = 25) -> [UnifiedDictEntry] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        let q = trimmed.lowercased()
         guard !q.isEmpty else { return [] }
-        ensureTopikLoaded()
-        ensureEntriesLoaded()
+
+        lock.lock()
+        let topik = ensureTopikLoaded()
+        let loadedEntries = ensureEntriesLoaded()
+        lock.unlock()
 
         var hits: [UnifiedDictEntry] = []
         var seen = Set<String>()
 
-        if let lvl = topikMap?[query] {
-            seen.insert(query)
+        if let lvl = topik[trimmed] {
+            seen.insert(trimmed)
             hits.append(UnifiedDictEntry(
-                word: query,
-                phonetic: query,
+                word: trimmed,
+                phonetic: trimmed,
                 mean: "TOPIK \(lvl == 1 ? "I" : "II") essential word",
                 extraNote: "Offline TOPIK vocabulary",
                 levelBadge: "TOPIK \(lvl == 1 ? "I" : "II")",
@@ -94,20 +103,18 @@ final class OfflineKoreanLookup {
             ))
         }
 
-        if let entries = entries {
-            for item in entries where hits.count < limit {
-                if item.word == query || item.word.contains(q) || item.romaja.lowercased().hasPrefix(q) {
-                    if seen.insert(item.word).inserted {
-                        let lvl = topikMap?[item.word]
-                        hits.append(UnifiedDictEntry(
-                            word: item.word,
-                            phonetic: item.romaja,
-                            mean: "Korean lexicon entry (\(item.romaja))",
-                            extraNote: lvl.map { "TOPIK \($0 == 1 ? "I" : "II")" } ?? "Offline kovi lexicon",
-                            levelBadge: lvl.map { "TOPIK \($0 == 1 ? "I" : "II")" },
-                            track: .korean
-                        ))
-                    }
+        for item in loadedEntries where hits.count < limit {
+            if item.word == trimmed || item.word.contains(q) || item.romaja.lowercased().hasPrefix(q) {
+                if seen.insert(item.word).inserted {
+                    let lvl = topik[item.word]
+                    hits.append(UnifiedDictEntry(
+                        word: item.word,
+                        phonetic: item.romaja,
+                        mean: "Korean lexicon entry (\(item.romaja))",
+                        extraNote: lvl.map { "TOPIK \($0 == 1 ? "I" : "II")" } ?? "Offline kovi lexicon",
+                        levelBadge: lvl.map { "TOPIK \($0 == 1 ? "I" : "II")" },
+                        track: .korean
+                    ))
                 }
             }
         }

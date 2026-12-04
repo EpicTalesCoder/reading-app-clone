@@ -51,17 +51,28 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func speak(text: String, track: TodaiiTrack) {
-        let cleaned = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = String(
+            text.todaiiPlainText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(500)
+        )
         guard !cleaned.isEmpty else { return }
-        stop()
-        configureSession()
-        let utt = AVSpeechUtterance(string: cleaned)
-        utt.voice = AVSpeechSynthesisVoice(language: track.defaultSpeechLocale)
-        let r = MyUserDefault.shared.audioRate
-        utt.rate = max(0.35, min(0.62, AVSpeechUtteranceDefaultSpeechRate * r))
-        synthesizer.speak(utt)
-        onPlaybackStateChanged?(true)
+        let run = { [weak self] in
+            guard let self = self else { return }
+            self.stopInternal()
+            self.configureSession()
+            let utt = AVSpeechUtterance(string: cleaned)
+            utt.voice = AVSpeechSynthesisVoice(language: track.defaultSpeechLocale)
+            let r = MyUserDefault.shared.audioRate
+            utt.rate = max(0.35, min(0.62, AVSpeechUtteranceDefaultSpeechRate * r))
+            self.synthesizer.speak(utt)
+            self.onPlaybackStateChanged?(true)
+        }
+        if Thread.isMainThread {
+            run()
+        } else {
+            DispatchQueue.main.async(execute: run)
+        }
     }
 
     func setPlaybackRate(_ rate: Float) {
@@ -72,6 +83,16 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func stop() {
+        if Thread.isMainThread {
+            stopInternal()
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.stopInternal()
+            }
+        }
+    }
+
+    private func stopInternal() {
         for obs in playerObservers {
             NotificationCenter.default.removeObserver(obs)
         }

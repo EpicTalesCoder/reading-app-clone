@@ -53,6 +53,7 @@ final class TranslateVC: UIViewController {
     }
 
     deinit {
+        bridge.detach()
         NotificationCenter.default.removeObserver(self)
     }
 

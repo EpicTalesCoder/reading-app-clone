@@ -5,6 +5,7 @@ import Foundation
 final class OfflineChineseLookup {
     static let shared = OfflineChineseLookup()
 
+    private let lock = NSLock()
     private var hskLevels: [String: Int]?
     private var hanVietMap: [String: String]?
     private var entries: [(word: String, pinyin: String, ascii: String)]?
@@ -18,12 +19,12 @@ final class OfflineChineseLookup {
         return Bundle.main.url(forResource: filename, withExtension: nil)
     }
 
-    private func ensureHSKLoaded() {
-        guard hskLevels == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureHSKLoaded() -> [String: Int] {
+        if let map = hskLevels { return map }
         var map: [String: Int] = [:]
         if let url = loadURL(filename: "hsk.txt"),
            let raw = try? String(contentsOf: url, encoding: .utf8) {
-            // Format: "爱:1八:1爸爸:1..." or newline separated
             let pattern = #"([^:\s\d]+):(\d)"#
             if let regex = try? NSRegularExpression(pattern: pattern) {
                 let ns = raw as NSString
@@ -35,78 +36,91 @@ final class OfflineChineseLookup {
             }
         }
         hskLevels = map
+        return map
     }
 
-    private func ensureHanVietLoaded() {
-        guard hanVietMap == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureHanVietLoaded() -> [String: String] {
+        if let map = hanVietMap { return map }
+        let loaded: [String: String]
         if let url = loadURL(filename: "miniKanji.json"),
            let data = try? Data(contentsOf: url),
            let dict = try? JSONDecoder().decode([String: String].self, from: data) {
-            hanVietMap = dict
+            loaded = dict
         } else {
-            hanVietMap = [:]
+            loaded = [:]
         }
+        hanVietMap = loaded
+        return loaded
     }
 
-    private func ensureEntriesLoaded() {
-        guard entries == nil else { return }
+    // Must be called with `lock` held.
+    private func ensureEntriesLoaded() -> [(word: String, pinyin: String, ascii: String)] {
+        if let entries = entries { return entries }
         var list: [(String, String, String)] = []
         if let url = loadURL(filename: "cnvi.txt"),
            let raw = try? String(contentsOf: url, encoding: .utf8) {
-            var cur = ""
-            var inQ = false
-            for ch in raw {
-                if ch == "\"" {
-                    if inQ {
-                        let parts = cur.split(separator: " ", omittingEmptySubsequences: true)
+            autoreleasepool {
+                let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" \n\r\t"))
+                if !trimmed.isEmpty {
+                    let tokens = trimmed.components(separatedBy: "\"\"")
+                    list.reserveCapacity(tokens.count)
+                    for token in tokens {
+                        let cleanToken = token.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                        let parts = cleanToken.split(separator: " ", omittingEmptySubsequences: true)
                         if let w = parts.first {
                             let py = parts.count > 1 ? String(parts[1]) : ""
                             let ascii = parts.count > 2 ? String(parts[2]) : py
                             list.append((String(w), py, ascii.lowercased()))
                         }
-                        cur = ""
-                        inQ = false
-                    } else {
-                        inQ = true
                     }
-                } else if inQ {
-                    cur.append(ch)
                 }
             }
         }
         entries = list
+        return list
     }
 
     func hskLevel(for word: String) -> Int? {
-        ensureHSKLoaded()
-        return hskLevels?[word]
+        lock.lock()
+        let map = ensureHSKLoaded()
+        lock.unlock()
+        return map[word]
     }
 
     var hskWordCount: Int {
-        ensureHSKLoaded()
-        return hskLevels?.count ?? 0
+        lock.lock()
+        let count = ensureHSKLoaded().count
+        lock.unlock()
+        return count
     }
 
     func hanViet(for character: String) -> String? {
-        ensureHanVietLoaded()
-        return hanVietMap?[character]
+        lock.lock()
+        let map = ensureHanVietLoaded()
+        lock.unlock()
+        return map[character]
     }
 
     func search(query: String, limit: Int = 25) -> [UnifiedDictEntry] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        let q = trimmed.lowercased()
         guard !q.isEmpty else { return [] }
-        ensureHSKLoaded()
-        ensureHanVietLoaded()
-        ensureEntriesLoaded()
+
+        lock.lock()
+        let hsk = ensureHSKLoaded()
+        let hvMap = ensureHanVietLoaded()
+        let loadedEntries = ensureEntriesLoaded()
+        lock.unlock()
 
         var hits: [UnifiedDictEntry] = []
         var seen = Set<String>()
 
-        if let hv = hanVietMap?[query] {
-            seen.insert(query)
-            let lvl = hskLevels?[query]
+        if let hv = hvMap[trimmed] {
+            seen.insert(trimmed)
+            let lvl = hsk[trimmed]
             hits.append(UnifiedDictEntry(
-                word: query,
+                word: trimmed,
                 phonetic: hv,
                 mean: "Sino-Vietnamese / Hanzi reading: \(hv)",
                 extraNote: lvl.map { "HSK \($0)" } ?? "Offline miniKanji index",
@@ -115,21 +129,19 @@ final class OfflineChineseLookup {
             ))
         }
 
-        if let entries = entries {
-            for item in entries where hits.count < limit {
-                if item.word == query || item.ascii.hasPrefix(q) || item.pinyin.lowercased().contains(q) {
-                    if seen.insert("\(item.word)-\(item.pinyin)").inserted {
-                        let lvl = hskLevels?[item.word]
-                        let hv = item.word.map { hanVietMap?[String($0)] ?? "" }.filter { !$0.isEmpty }.joined(separator: " ")
-                        hits.append(UnifiedDictEntry(
-                            word: item.word,
-                            phonetic: item.pinyin,
-                            mean: hv.isEmpty ? "Mandarin lexicon entry" : "Hán-Việt: \(hv)",
-                            extraNote: lvl.map { "HSK \($0)" } ?? "Offline cnvi lexicon",
-                            levelBadge: lvl.map { "HSK\($0)" },
-                            track: .chinese
-                        ))
-                    }
+        for item in loadedEntries where hits.count < limit {
+            if item.word == trimmed || item.ascii.hasPrefix(q) || item.pinyin.lowercased().contains(q) {
+                if seen.insert("\(item.word)-\(item.pinyin)").inserted {
+                    let lvl = hsk[item.word]
+                    let hv = item.word.map { hvMap[String($0)] ?? "" }.filter { !$0.isEmpty }.joined(separator: " ")
+                    hits.append(UnifiedDictEntry(
+                        word: item.word,
+                        phonetic: item.pinyin,
+                        mean: hv.isEmpty ? "Mandarin lexicon entry" : "Hán-Việt: \(hv)",
+                        extraNote: lvl.map { "HSK \($0)" } ?? "Offline cnvi lexicon",
+                        levelBadge: lvl.map { "HSK\($0)" },
+                        track: .chinese
+                    ))
                 }
             }
         }

@@ -92,6 +92,19 @@ final class TodaiiUnifiedAPIClient {
         }
     }
 
+    private func makeURL(_ string: String, queryItems: [URLQueryItem]? = nil) throws -> URL {
+        guard var comps = URLComponents(string: string) else {
+            throw URLError(.badURL)
+        }
+        if let queryItems = queryItems {
+            comps.queryItems = queryItems
+        }
+        guard let url = comps.url else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     // MARK: - News Feed & Search & Detail
     func fetchNews(
         track: TodaiiTrack,
@@ -109,12 +122,18 @@ final class TodaiiUnifiedAPIClient {
         switch track {
         case .japanese:
             if isDifficult {
-                var c1 = URLComponents(string: track.newsBaseURL + "news/list")!
-                c1.queryItems = [URLQueryItem(name: "page", value: "\(page)"), URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "level", value: "1")]
-                var c2 = URLComponents(string: track.newsBaseURL + "news/list")!
-                c2.queryItems = [URLQueryItem(name: "page", value: "\(page)"), URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "level", value: "2")]
-                async let d1 = getJSON(url: c1.url!)
-                async let d2 = getJSON(url: c2.url!)
+                let u1 = try makeURL(track.newsBaseURL + "news/list", queryItems: [
+                    URLQueryItem(name: "page", value: "\(page)"),
+                    URLQueryItem(name: "limit", value: "10"),
+                    URLQueryItem(name: "level", value: "1")
+                ])
+                let u2 = try makeURL(track.newsBaseURL + "news/list", queryItems: [
+                    URLQueryItem(name: "page", value: "\(page)"),
+                    URLQueryItem(name: "limit", value: "10"),
+                    URLQueryItem(name: "level", value: "2")
+                ])
+                async let d1 = getJSON(url: u1)
+                async let d2 = getJSON(url: u2)
                 let l1 = (try? await TodaiiAPIParser.parseNewsList(data: d1, track: track, fallbackDifficult: true)) ?? []
                 let l2 = (try? await TodaiiAPIParser.parseNewsList(data: d2, track: track, fallbackDifficult: true)) ?? []
                 var seen = Set<String>()
@@ -122,23 +141,22 @@ final class TodaiiUnifiedAPIClient {
                     .sorted { ($0.pubDate ?? "") > ($1.pubDate ?? "") }
             }
             if items.isEmpty {
-                var comps = URLComponents(string: track.newsBaseURL + "news/list")!
-                comps.queryItems = [
+                let url = try makeURL(track.newsBaseURL + "news/list", queryItems: [
                     URLQueryItem(name: "page", value: "\(page)"),
                     URLQueryItem(name: "limit", value: "\(limit)")
-                ]
-                if let data = try? await getJSON(url: comps.url!) {
+                ])
+                if let data = try? await getJSON(url: url) {
                     items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
                 }
             }
             if items.isEmpty {
-                let fallbackURL = URL(string: "https://api.easyjapanese.net/api/news/filter")!
+                let fallbackURL = try makeURL("https://api.easyjapanese.net/api/news/filter")
                 let data = try await postJSON(url: fallbackURL, body: ["source": [], "type": "easy", "limit": limit, "skip": skip])
                 items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
             }
 
         case .chinese:
-            let url = URL(string: track.newsBaseURL + "news/filter")!
+            let url = try makeURL(track.newsBaseURL + "news/filter")
             var body: [String: Any] = [
                 "timestamp": beforeTimestamp ?? futureTimestampString(),
                 "limit": limit,
@@ -149,7 +167,7 @@ final class TodaiiUnifiedAPIClient {
             items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
 
         case .korean:
-            let url = URL(string: track.newsBaseURL + "news/filter")!
+            let url = try makeURL(track.newsBaseURL + "news/filter")
             let body: [String: Any] = [
                 "limit": limit,
                 "skip": skip,
@@ -163,7 +181,7 @@ final class TodaiiUnifiedAPIClient {
             }
 
         case .english:
-            let url = URL(string: track.newsBaseURL + "news/filter")!
+            let url = try makeURL(track.newsBaseURL + "news/filter")
             var body: [String: Any] = [
                 "limit": limit,
                 "skip": skip,
@@ -196,18 +214,19 @@ final class TodaiiUnifiedAPIClient {
         let skip = max(0, (page - 1) * limit)
         switch track {
         case .japanese:
-            let url = URL(string: track.newsBaseURL + "news/search")!
+            let url = try makeURL(track.newsBaseURL + "news/search")
             if let data = try? await postJSON(url: url, body: ["keyword": keyword, "limit": limit, "skip": skip]) {
                 let list = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
                 if !list.isEmpty { return list }
             }
-            let enc = keyword.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? keyword
-            let fallbackURL = URL(string: track.newsBaseURL + "v2/news/by-vocabulary?keyword=\(enc)")!
+            let fallbackURL = try makeURL(track.newsBaseURL + "v2/news/by-vocabulary", queryItems: [
+                URLQueryItem(name: "keyword", value: keyword)
+            ])
             let data = try await getJSON(url: fallbackURL)
             return TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
 
         case .chinese, .korean, .english:
-            let url = URL(string: track.newsBaseURL + "news/search")!
+            let url = try makeURL(track.newsBaseURL + "news/search")
             let data = try await postJSON(url: url, body: ["key": keyword, "limit": limit, "skip": skip])
             return TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
         }
@@ -217,19 +236,20 @@ final class TodaiiUnifiedAPIClient {
         let url: URL
         switch track {
         case .japanese:
-            var comps = URLComponents(string: track.newsBaseURL + "news/detail")!
-            comps.queryItems = [
+            url = try makeURL(track.newsBaseURL + "news/detail", queryItems: [
                 URLQueryItem(name: "news_id", value: id),
                 URLQueryItem(name: "lang", value: MyUserDefault.shared.userLanguage)
-            ]
-            url = comps.url!
+            ])
         case .chinese:
-            let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-            url = URL(string: track.newsBaseURL + "detail/\(enc)")!
+            var pathComps = URLComponents(string: track.newsBaseURL)
+            let basePath = pathComps?.path ?? "/api/"
+            pathComps?.path = basePath + "detail/" + id
+            guard let built = pathComps?.url else { throw URLError(.badURL) }
+            url = built
         case .korean, .english:
-            var comps = URLComponents(string: track.newsBaseURL + "news/detail")!
-            comps.queryItems = [URLQueryItem(name: "news_id", value: id)]
-            url = comps.url!
+            url = try makeURL(track.newsBaseURL + "news/detail", queryItems: [
+                URLQueryItem(name: "news_id", value: id)
+            ])
         }
         let data = try await getJSON(url: url)
         if let parsed = TodaiiAPIParser.parseNewsDetail(data: data, track: track, fallbackNews: fallbackNews) {
@@ -240,58 +260,186 @@ final class TodaiiUnifiedAPIClient {
 
     // MARK: - Unified Dictionary (Word, Kanji/Hanzi, Grammar, Examples)
     func searchDictionary(query: String, track: TodaiiTrack) async -> [UnifiedDictEntry] {
-        let offlineHits = OfflineLookupCoordinator.shared.searchOffline(query: query, track: track)
-        let qEnc = query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? query
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let cleanQuery = String(trimmed.prefix(64))
+        let offlineHits = OfflineLookupCoordinator.shared.searchOffline(query: cleanQuery, track: track)
 
-        do {
-            let url: URL
-            switch track {
-            case .japanese:
-                url = URL(string: "https://mazii.net/api/search/word/v3?query=\(qEnc)&dict=jaen&limit=20")!
-            case .chinese:
-                url = URL(string: "https://api.hanzii.net/api/v2/search/cnvi/\(qEnc)?type=word&limit=20")!
-            case .korean:
-                url = URL(string: "https://search.jaemy.net/search/kovi/\(qEnc)?type=word&limit=20")!
-            case .english:
-                url = URL(string: "https://api.dunno.ai/api/search/e_vien/\(qEnc)?limit=20")!
-            }
-            let (data, _) = try await session.data(from: url)
-            let remote = parseGenericDictPayload(data: data, track: track)
-            if !remote.isEmpty {
+        switch track {
+        case .japanese:
+            if let remote = await fetchMaziiDictionary(query: cleanQuery), !remote.isEmpty {
                 return remote
             }
-        } catch {
-            // Fall through cleanly to offline index
+            if !offlineHits.isEmpty {
+                return offlineHits
+            }
+
+        case .english:
+            let isSingleWord = cleanQuery.range(of: #"^[A-Za-z][A-Za-z'\-]{0,40}$"#, options: .regularExpression) != nil
+            var remoteEntries: [UnifiedDictEntry] = []
+            if isSingleWord {
+                remoteEntries = await fetchEnglishDictionaryAPI(word: cleanQuery)
+            }
+            let targetLang = MyUserDefault.shared.userLanguage
+            if targetLang != "en" || remoteEntries.isEmpty {
+                if let translated = try? await googleTranslate(text: cleanQuery, track: .english, targetLang: targetLang),
+                   !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let first = remoteEntries.first {
+                        let combinedMean = "\(translated)\n(\(first.mean))"
+                        return [UnifiedDictEntry(
+                            word: first.word,
+                            phonetic: first.phonetic,
+                            mean: combinedMean,
+                            extraNote: first.extraNote,
+                            levelBadge: first.levelBadge,
+                            examples: first.examples,
+                            track: .english
+                        )] + Array(remoteEntries.dropFirst())
+                    }
+                    return [UnifiedDictEntry(
+                        word: cleanQuery,
+                        phonetic: offlineHits.first?.phonetic ?? "",
+                        mean: translated,
+                        extraNote: "Google Translate (\(targetLang))",
+                        levelBadge: offlineHits.first?.levelBadge,
+                        track: .english
+                    )]
+                }
+            }
+            if !remoteEntries.isEmpty {
+                return remoteEntries
+            }
+
+        case .chinese, .korean:
+            if let translated = try? await googleTranslate(text: cleanQuery, track: track),
+               !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let first = offlineHits.first {
+                    let combinedMean = first.mean.isEmpty ? translated : "\(translated)\n(\(first.mean))"
+                    return [UnifiedDictEntry(
+                        word: first.word,
+                        phonetic: first.phonetic,
+                        mean: combinedMean,
+                        extraNote: first.extraNote,
+                        levelBadge: first.levelBadge,
+                        examples: first.examples,
+                        track: track
+                    )] + Array(offlineHits.dropFirst())
+                }
+                return [UnifiedDictEntry(
+                    word: cleanQuery,
+                    phonetic: "",
+                    mean: translated,
+                    extraNote: "Google Translate",
+                    track: track
+                )]
+            }
         }
-        return offlineHits
+
+        if !offlineHits.isEmpty {
+            return offlineHits
+        }
+        if let translated = try? await googleTranslate(text: cleanQuery, track: track),
+           !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return [UnifiedDictEntry(
+                word: cleanQuery,
+                phonetic: "",
+                mean: translated,
+                extraNote: "Google Translate",
+                track: track
+            )]
+        }
+        return []
     }
 
-    private func parseGenericDictPayload(data: Data, track: TodaiiTrack) -> [UnifiedDictEntry] {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        let rawList = (obj["data"] as? [[String: Any]]) ?? (obj["result"] as? [[String: Any]]) ?? []
+    private func fetchMaziiDictionary(query: String) async -> [UnifiedDictEntry]? {
+        guard let url = try? makeURL("https://mazii.net/api/search") else { return nil }
+        let userLang = MyUserDefault.shared.userLanguage.lowercased()
+        let dictCode = (userLang == "vi") ? "javi" : "jaen"
+        let payload: [String: Any] = [
+            "dict": dictCode,
+            "type": "word",
+            "query": query,
+            "page": 1,
+            "limit": 10
+        ]
+        guard let data = try? await postJSON(url: url, body: payload),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawList = obj["data"] as? [[String: Any]] else {
+            return nil
+        }
+
         var out: [UnifiedDictEntry] = []
         for item in rawList {
-            let word = (item["word"] as? String) ?? (item["kanji"] as? String) ?? ""
+            let word = (item["word"] as? String) ?? ""
             guard !word.isEmpty else { continue }
-            let phonetic = (item["phonetic"] as? String)
-                ?? (item["pinyin"] as? String)
-                ?? (item["romaja"] as? String)
-                ?? (item["pronunciation"] as? String)
-                ?? ""
-            let mean: String
-            if let m = item["mean"] as? String {
-                mean = m
-            } else if let means = item["means"] as? [[String: Any]],
-                      let firstMean = means.first?["mean"] as? String {
+            let phonetic = (item["phonetic"] as? String) ?? ""
+            var mean = (item["short_mean"] as? String) ?? ""
+            if mean.isEmpty,
+               let means = item["means"] as? [[String: Any]],
+               let firstMean = means.first?["mean"] as? String {
                 mean = firstMean
-            } else if let content = item["content"] as? [[String: Any]],
-                      let firstM = content.first?["mean"] as? String {
-                mean = firstM
-            } else {
-                mean = ""
             }
-            let note = (item["hanviet"] as? String) ?? (item["kind"] as? String) ?? ""
-            out.append(UnifiedDictEntry(word: word, phonetic: phonetic, mean: mean, extraNote: note, track: track))
+            let level = (item["level"] as? [String])?.first
+            let han = (item["han"] as? String) ?? ""
+            var examples: [String] = []
+            if let means = item["means"] as? [[String: Any]],
+               let exList = means.first?["examples"] as? [[String: Any]] {
+                for ex in exList.prefix(2) {
+                    if let c = ex["content"] as? String, let m = ex["mean"] as? String {
+                        examples.append("\(c) — \(m)")
+                    }
+                }
+            }
+            out.append(UnifiedDictEntry(
+                word: word,
+                phonetic: phonetic,
+                mean: mean,
+                extraNote: han,
+                levelBadge: level,
+                examples: examples,
+                track: .japanese
+            ))
+        }
+        return out
+    }
+
+    private func fetchEnglishDictionaryAPI(word: String) async -> [UnifiedDictEntry] {
+        guard var comps = URLComponents(string: "https://api.dictionaryapi.dev") else { return [] }
+        comps.path = "/api/v2/entries/en/\(word.lowercased())"
+        guard let url = comps.url,
+              let data = try? await getJSON(url: url),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+
+        var out: [UnifiedDictEntry] = []
+        for item in arr.prefix(3) {
+            let headword = (item["word"] as? String) ?? word
+            var phonetic = (item["phonetic"] as? String) ?? ""
+            if phonetic.isEmpty, let phonetics = item["phonetics"] as? [[String: Any]] {
+                phonetic = phonetics.compactMap { $0["text"] as? String }.first(where: { !$0.isEmpty }) ?? ""
+            }
+            var lines: [String] = []
+            var posNote = ""
+            if let meanings = item["meanings"] as? [[String: Any]] {
+                for m in meanings.prefix(2) {
+                    let pos = (m["partOfSpeech"] as? String) ?? ""
+                    if posNote.isEmpty { posNote = pos }
+                    if let defs = m["definitions"] as? [[String: Any]],
+                       let defText = defs.first?["definition"] as? String {
+                        lines.append(pos.isEmpty ? defText : "[\(pos)] \(defText)")
+                    }
+                }
+            }
+            if !lines.isEmpty {
+                out.append(UnifiedDictEntry(
+                    word: headword,
+                    phonetic: phonetic,
+                    mean: lines.joined(separator: "\n"),
+                    extraNote: posNote,
+                    track: .english
+                ))
+            }
         }
         return out
     }
@@ -299,15 +447,14 @@ final class TodaiiUnifiedAPIClient {
     // MARK: - Google Translate & Handwriting
     func googleTranslate(text: String, track: TodaiiTrack, targetLang: String? = nil) async throws -> String {
         let tl = targetLang ?? MyUserDefault.shared.userLanguage
-        var comps = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
-        comps.queryItems = [
+        let url = try makeURL("https://translate.googleapis.com/translate_a/single", queryItems: [
             URLQueryItem(name: "client", value: "gtx"),
             URLQueryItem(name: "sl", value: track.googleTranslateSourceCode),
             URLQueryItem(name: "tl", value: tl),
             URLQueryItem(name: "dt", value: "t"),
             URLQueryItem(name: "q", value: text)
-        ]
-        let (data, _) = try await session.data(from: comps.url!)
+        ])
+        let (data, _) = try await session.data(from: url)
         guard let arr = try JSONSerialization.jsonObject(with: data) as? [Any],
               let sentences = arr.first as? [Any] else {
             return ""
@@ -319,7 +466,10 @@ final class TodaiiUnifiedAPIClient {
         guard let itc = track.handwritingITC, let lang = track.handwritingLanguageCode else {
             return []
         }
-        let url = URL(string: "https://inputtools.google.com/request?itc=\(itc)&app=translate")!
+        let url = try makeURL("https://inputtools.google.com/request", queryItems: [
+            URLQueryItem(name: "itc", value: itc),
+            URLQueryItem(name: "app", value: "translate")
+        ])
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -347,7 +497,6 @@ final class TodaiiUnifiedAPIClient {
     // MARK: - Video & Podcast (pikasmart + RSS)
     func fetchVideos(track: TodaiiTrack, page: Int = 1, keyword: String? = nil) async throws -> [Song] {
         let ep = (keyword?.isEmpty == false) ? "/Songs/searchJapaneseVoice" : "/Songs/listnew"
-        var comps = URLComponents(string: Self.pikasmartBaseURL + ep)!
         var items = [
             URLQueryItem(name: "language_code", value: track.pikasmartLanguageCode),
             URLQueryItem(name: "page", value: "\(page)"),
@@ -356,15 +505,16 @@ final class TodaiiUnifiedAPIClient {
         if let kw = keyword, !kw.isEmpty {
             items.append(URLQueryItem(name: "keyword", value: kw))
         }
-        comps.queryItems = items
-        let (data, _) = try await session.data(from: comps.url!)
+        let url = try makeURL(Self.pikasmartBaseURL + ep, queryItems: items)
+        let (data, _) = try await session.data(from: url)
         return (try JSONDecoder().decode(ListSong.self, from: data)).Song ?? []
     }
 
     func fetchVideoSentences(songId: Int) async throws -> [SongSentenceItem] {
-        var comps = URLComponents(string: Self.pikasmartBaseURL + "/SongSentences/getSentenceLyricVoice")!
-        comps.queryItems = [URLQueryItem(name: "song_id", value: "\(songId)")]
-        let (data, _) = try await session.data(from: comps.url!)
+        let url = try makeURL(Self.pikasmartBaseURL + "/SongSentences/getSentenceLyricVoice", queryItems: [
+            URLQueryItem(name: "song_id", value: "\(songId)")
+        ])
+        let (data, _) = try await session.data(from: url)
         return (try JSONDecoder().decode(SongSentences.self, from: data)).Data ?? []
     }
 
@@ -377,7 +527,8 @@ final class TodaiiUnifiedAPIClient {
     // MARK: - Auth
     func login(track: TodaiiTrack, email: String, password: String) async throws -> APIAuthResult {
         let path = (track == .korean || track == .english) ? "auth/login" : "user/login"
-        var req = URLRequest(url: URL(string: track.newsBaseURL + path)!)
+        let url = try makeURL(track.newsBaseURL + path)
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])

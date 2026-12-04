@@ -16,6 +16,15 @@ final class DetailNewsVC: UIViewController {
     private var detail: ResultDetail
     private var favItem: UIBarButtonItem?
 
+    private let lookupCard = UIView()
+    private let lookupWordLabel = UILabel()
+    private let lookupBadgeLabel = TagColorView()
+    private let lookupMeanLabel = UILabel()
+    private var lookupDebounceWorkItem: DispatchWorkItem?
+    private var lookupTask: Task<Void, Never>?
+    private var currentLookupEntry: UnifiedDictEntry?
+    private var lastLookedUpWord: String?
+
     init(news: News, track: TodaiiTrack) {
         self.news = news
         self.track = track
@@ -87,9 +96,16 @@ final class DetailNewsVC: UIViewController {
         audioBar.backgroundColor = themes.cardBackgroundColor
         audioBar.layer.borderColor = themes.borderColor.resolvedColor(with: traitCollection).cgColor
         speedButton.tintColor = themes.textColor
+        lookupCard.backgroundColor = themes.cardBackgroundColor
+        lookupCard.layer.borderColor = themes.borderColor.resolvedColor(with: traitCollection).cgColor
+        lookupWordLabel.textColor = themes.textColor
+        lookupMeanLabel.textColor = themes.subtextColor
     }
 
     deinit {
+        lookupDebounceWorkItem?.cancel()
+        lookupTask?.cancel()
+        bridge.detach()
         NotificationCenter.default.removeObserver(self)
         AudioHelper.shared.stop()
     }
@@ -166,6 +182,7 @@ final class DetailNewsVC: UIViewController {
         view.addSubview(audioBar)
         view.addSubview(webView)
         view.addSubview(toolbarStack)
+        setupLookupCard()
 
         NSLayoutConstraint.activate([
             audioBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
@@ -181,8 +198,93 @@ final class DetailNewsVC: UIViewController {
             webView.topAnchor.constraint(equalTo: audioBar.bottomAnchor, constant: 6),
             webView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -8)
+            webView.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -8),
+
+            lookupCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            lookupCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            lookupCard.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -8)
         ])
+    }
+
+    private func setupLookupCard() {
+        lookupCard.isHidden = true
+        lookupCard.backgroundColor = MyThemes.shared.cardBackgroundColor
+        lookupCard.layer.cornerRadius = 16
+        lookupCard.layer.borderWidth = 1
+        lookupCard.layer.borderColor = MyThemes.shared.borderColor.cgColor
+        lookupCard.layer.shadowColor = UIColor.black.cgColor
+        lookupCard.layer.shadowOpacity = 0.16
+        lookupCard.layer.shadowOffset = CGSize(width: 0, height: 4)
+        lookupCard.layer.shadowRadius = 10
+        lookupCard.translatesAutoresizingMaskIntoConstraints = false
+
+        lookupWordLabel.font = .systemFont(ofSize: 16, weight: .bold)
+        lookupWordLabel.textColor = MyThemes.shared.textColor
+        lookupWordLabel.numberOfLines = 2
+        lookupWordLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        lookupBadgeLabel.isHidden = true
+        lookupBadgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let closeBtn = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
+            self?.dismissLookupCard()
+        })
+        closeBtn.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+        closeBtn.tintColor = MyThemes.shared.subtextColor
+        closeBtn.setContentHuggingPriority(.required, for: .horizontal)
+
+        let headerRow = UIStackView(arrangedSubviews: [lookupWordLabel, lookupBadgeLabel, UIView(), closeBtn])
+        headerRow.axis = .horizontal
+        headerRow.alignment = .center
+        headerRow.spacing = 8
+
+        lookupMeanLabel.font = .systemFont(ofSize: 14, weight: .regular)
+        lookupMeanLabel.textColor = MyThemes.shared.subtextColor
+        lookupMeanLabel.numberOfLines = 4
+
+        var speakCfg = UIButton.Configuration.bordered()
+        speakCfg.title = "Pronounce"
+        speakCfg.image = UIImage(systemName: "speaker.wave.2.fill")
+        speakCfg.imagePadding = 5
+        speakCfg.baseForegroundColor = track.tintColor
+        speakCfg.cornerStyle = .medium
+        let speakBtn = UIButton(configuration: speakCfg, primaryAction: UIAction { [weak self] _ in
+            guard let self = self, let word = self.currentLookupEntry?.word ?? self.lastLookedUpWord else { return }
+            AudioHelper.shared.speak(text: word, track: self.track)
+        })
+
+        var saveCfg = UIButton.Configuration.filled()
+        saveCfg.title = "Save"
+        saveCfg.image = UIImage(systemName: "bookmark.fill")
+        saveCfg.imagePadding = 5
+        saveCfg.baseBackgroundColor = track.tintColor
+        saveCfg.cornerStyle = .medium
+        let saveBtn = UIButton(configuration: saveCfg, primaryAction: UIAction { [weak self] _ in
+            guard let self = self, let entry = self.currentLookupEntry else { return }
+            Storage.shared.saveWord(entry)
+            NotificationBanner.show(title: "Saved '\(entry.word)'", in: self)
+        })
+
+        let actionsRow = UIStackView(arrangedSubviews: [speakBtn, saveBtn])
+        actionsRow.axis = .horizontal
+        actionsRow.distribution = .fillEqually
+        actionsRow.spacing = 10
+
+        let stack = UIStackView(arrangedSubviews: [headerRow, lookupMeanLabel, actionsRow])
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        lookupCard.addSubview(stack)
+        stack.pinEdges(to: lookupCard, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        view.addSubview(lookupCard)
+    }
+
+    private func dismissLookupCard() {
+        lookupDebounceWorkItem?.cancel()
+        lookupTask?.cancel()
+        lookupCard.isHidden = true
+        currentLookupEntry = nil
+        lastLookedUpWord = nil
     }
 
     @objc private func renderArticle() {
@@ -215,28 +317,53 @@ final class DetailNewsVC: UIViewController {
         }
     }
 
-    private func lookupSelectedWord(_ word: String) {
-        AudioHelper.shared.speak(text: word, track: track)
-        Task {
-            let hits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: word, track: track)
-            let entry = hits.first ?? UnifiedDictEntry(word: word, phonetic: "", mean: "Tap Save to keep '\(word)' in your notebook.", track: track)
-            await MainActor.run {
-                let alert = UIAlertController(
-                    title: entry.phonetic.isEmpty ? entry.word : "\(entry.word) [\(entry.phonetic)]",
-                    message: entry.mean,
-                    preferredStyle: .actionSheet
+    private func lookupSelectedWord(_ rawWord: String) {
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'“”‘’「」『』()[]{}.,!?;:。、！？"))
+        let cleaned = rawWord.trimmingCharacters(in: trimSet)
+        guard !cleaned.isEmpty, cleaned.count <= 120 else { return }
+        if cleaned == lastLookedUpWord && !lookupCard.isHidden {
+            return
+        }
+
+        lookupDebounceWorkItem?.cancel()
+        lookupTask?.cancel()
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.lastLookedUpWord = cleaned
+            self.currentLookupEntry = UnifiedDictEntry(word: cleaned, phonetic: "", mean: "Looking up...", track: self.track)
+            self.lookupWordLabel.text = cleaned
+            self.lookupBadgeLabel.isHidden = true
+            self.lookupMeanLabel.text = "Looking up..."
+            self.lookupCard.isHidden = false
+
+            self.lookupTask = Task { [weak self] in
+                guard let self = self else { return }
+                let hits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: cleaned, track: self.track)
+                guard !Task.isCancelled else { return }
+                let entry = hits.first ?? UnifiedDictEntry(
+                    word: cleaned,
+                    phonetic: "",
+                    mean: "Tap Save to keep '\(cleaned)' in your notebook.",
+                    track: self.track
                 )
-                alert.addAction(UIAlertAction(title: "Save to Notebook", style: .default) { _ in
-                    Storage.shared.saveWord(entry)
-                    NotificationBanner.show(title: "Saved '\(entry.word)'", in: self)
-                })
-                alert.addAction(UIAlertAction(title: "Pronounce", style: .default) { _ in
-                    AudioHelper.shared.speak(text: entry.word, track: self.track)
-                })
-                alert.addAction(UIAlertAction(title: "Close", style: .cancel))
-                self.present(alert, animated: true)
+                await MainActor.run {
+                    guard !Task.isCancelled, self.lastLookedUpWord == cleaned else { return }
+                    self.currentLookupEntry = entry
+                    self.lookupWordLabel.text = entry.phonetic.isEmpty ? entry.word : "\(entry.word)  [\(entry.phonetic)]"
+                    if let badge = entry.levelBadge, !badge.isEmpty {
+                        self.lookupBadgeLabel.configure(text: badge, color: TagColorView.colorForLevelBadge(badge, track: self.track))
+                        self.lookupBadgeLabel.isHidden = false
+                    } else {
+                        self.lookupBadgeLabel.isHidden = true
+                    }
+                    self.lookupMeanLabel.text = entry.mean.isEmpty ? entry.extraNote : entry.mean
+                    self.lookupCard.isHidden = false
+                }
             }
         }
+        lookupDebounceWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 
     @objc private func toggleFavorite() {

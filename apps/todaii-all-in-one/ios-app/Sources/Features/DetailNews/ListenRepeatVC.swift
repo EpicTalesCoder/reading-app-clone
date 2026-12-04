@@ -59,6 +59,7 @@ final class ListenRepeatVC: UIViewController, UITableViewDataSource, UITableView
     }
 
     deinit {
+        bridge.detach()
         NotificationCenter.default.removeObserver(self)
     }
 

@@ -15,18 +15,49 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
         ucc.add(self, name: "todaiiBridge")
 
         let shim = """
-        window.WKWebViewJavascriptBridge = {
-            callHandler: function(name, data, cb) {
-                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.todaiiBridge) {
-                    window.webkit.messageHandlers.todaiiBridge.postMessage({handler: name, data: data || {}});
-                }
-                if (cb) { try { cb({}); } catch(e) {} }
-            },
-            registerHandler: function(name, fn) {
-                window.__todaiiHandlers = window.__todaiiHandlers || {};
-                window.__todaiiHandlers[name] = fn;
+        (function() {
+            var selTimer = null;
+            function safePayload(raw) {
+                if (!raw || typeof raw !== 'object') { return {}; }
+                var out = {};
+                if (typeof raw.content === 'string') out.content = raw.content;
+                if (typeof raw.word === 'string') out.word = raw.word;
+                if (typeof raw.text === 'string') out.text = raw.text;
+                if (typeof raw.selectedText === 'string') out.selectedText = raw.selectedText;
+                if (typeof raw.id === 'string') out.id = raw.id;
+                return out;
             }
-        };
+            function postBridge(name, payload) {
+                try {
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.todaiiBridge) {
+                        window.webkit.messageHandlers.todaiiBridge.postMessage({handler: name, data: payload});
+                    }
+                } catch(e) {}
+            }
+            window.WKWebViewJavascriptBridge = {
+                callHandler: function(name, data, cb) {
+                    var payload = safePayload(data);
+                    if (name === 'onSelectionChange') {
+                        clearTimeout(selTimer);
+                        var txt = (payload.content || payload.word || payload.text || payload.selectedText || '').trim();
+                        if (!txt) {
+                            if (cb) { try { cb({}); } catch(e) {} }
+                            return;
+                        }
+                        selTimer = setTimeout(function() {
+                            postBridge(name, payload);
+                        }, 180);
+                    } else {
+                        postBridge(name, payload);
+                    }
+                    if (cb) { try { cb({}); } catch(e) {} }
+                },
+                registerHandler: function(name, fn) {
+                    window.__todaiiHandlers = window.__todaiiHandlers || {};
+                    window.__todaiiHandlers[name] = fn;
+                }
+            };
+        })();
         """
         let startScript = WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         ucc.addUserScript(startScript)
@@ -37,6 +68,13 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
             forMainFrameOnly: false
         )
         ucc.addUserScript(tapLookupScript)
+    }
+
+    func detach() {
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "todaiiBridge")
+        onLookupText = nil
+        onHighlightRequested = nil
+        webView = nil
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -51,11 +89,15 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
                 ?? ""
             let clean = word.trimmingCharacters(in: .whitespacesAndNewlines)
             if !clean.isEmpty {
-                onLookupText?(clean)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onLookupText?(clean)
+                }
             }
         } else if handler == "highlightMarks" {
             if let id = data["id"] as? String {
-                onHighlightRequested?(id)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onHighlightRequested?(id)
+                }
             }
         }
     }
