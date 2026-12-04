@@ -22,6 +22,18 @@ final class MediaHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         loadContent()
     }
 
+    override func applyTheme() {
+        super.applyTheme()
+        tableView.reloadData()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyTheme()
+        }
+    }
+
     private func updateTitle(_ track: TodaiiTrack) {
         navigationItem.title = "\(track.displayName) Media"
     }
@@ -102,6 +114,8 @@ final class MediaHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         let track = TodaiiTrackManager.shared.currentTrack
         let cell = tableView.dequeueReusableCell(withIdentifier: "MediaCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "MediaCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
         cell.accessoryType = .none
 
         if segment.selectedSegmentIndex == 0 {
@@ -204,9 +218,12 @@ private final class VideoDetailPlayerVC: UIViewController, UITableViewDataSource
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "LyricCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "LyricCell")
         let s = sentences[indexPath.row]
+        cell.backgroundColor = MyThemes.shared.cardBackgroundColor
         cell.textLabel?.text = s.text
+        cell.textLabel?.textColor = MyThemes.shared.textColor
         cell.textLabel?.numberOfLines = 0
         cell.detailTextLabel?.text = s.mean
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
         cell.detailTextLabel?.numberOfLines = 0
         return cell
     }

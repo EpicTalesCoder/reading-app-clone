@@ -19,7 +19,26 @@ final class DetailNewsVC: UIViewController {
     init(news: News, track: TodaiiTrack) {
         self.news = news
         self.track = track
-        self.detail = OfflineLookupCoordinator.shared.fallbackNewsDetail(from: news, track: track)
+        if let body = news.bodyHTML, !body.isEmpty {
+            let breakdown = track == .japanese ? OfflineJapaneseLookup.shared.analyzeArticleJLPTDistribution(text: news.title + " " + news.desc) : [:]
+            self.detail = ResultDetail(
+                id: news.id,
+                title: news.rawTitleHTML ?? news.title,
+                desc: news.desc,
+                textbody: body,
+                textmore: news.textmoreHTML ?? "",
+                audio: news.audio,
+                video: news.video,
+                image: news.image,
+                sourceName: news.sourceName,
+                pubDate: news.pubDate,
+                link: news.link,
+                level: news.level,
+                levelBreakdown: breakdown
+            )
+        } else {
+            self.detail = OfflineLookupCoordinator.shared.fallbackNewsDetail(from: news, track: track)
+        }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -39,8 +58,35 @@ final class DetailNewsVC: UIViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(renderArticle), name: .todaiiThemeDidChange, object: nil)
 
         Storage.shared.markNewsRead(news: news, track: track)
+        AudioHelper.shared.onPlaybackStateChanged = { [weak self] playing in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.playButton.setImage(UIImage(systemName: playing ? "stop.fill" : "play.fill"), for: .normal)
+                self.playButton.setTitle(playing ? " Stop" : " Listen", for: .normal)
+            }
+        }
+        applyThemeColors()
         renderArticle()
         loadRemoteDetail()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyThemeColors()
+            renderArticle()
+        }
+    }
+
+    private func applyThemeColors() {
+        let themes = MyThemes.shared
+        view.backgroundColor = themes.backgroundColor
+        webView.isOpaque = false
+        webView.backgroundColor = themes.backgroundColor
+        webView.scrollView.backgroundColor = themes.backgroundColor
+        audioBar.backgroundColor = themes.cardBackgroundColor
+        audioBar.layer.borderColor = themes.borderColor.resolvedColor(with: traitCollection).cgColor
+        speedButton.tintColor = themes.textColor
     }
 
     deinit {
@@ -140,16 +186,27 @@ final class DetailNewsVC: UIViewController {
     }
 
     @objc private func renderArticle() {
-        let headerHTML = "<h2 style='margin-top:0'>\(detail.title)</h2><p style='opacity:0.7;font-size:0.85em'>\(detail.sourceName ?? track.displayName) · \(detail.pubDate ?? "")</p>"
+        applyThemeColors()
+        let isDark = MyThemes.shared.isDark(for: traitCollection)
+        let titleHTML = detail.title
+        let meta = [detail.sourceName ?? track.displayName, detail.pubDate ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        var imageHTML = ""
+        if let img = detail.image, !img.isEmpty, !detail.textbody.contains(img) {
+            imageHTML = "<p><img src='\(img)' alt=''></p>"
+        }
+        let headerHTML = "<h2 class='news-title' style='margin-top:0'>\(titleHTML)</h2><p class='news-date'>\(meta)</p>\(imageHTML)"
         let body = headerHTML + detail.textbody + (detail.textmore.isEmpty ? "" : "<hr>" + detail.textmore)
-        let fullHTML = bridge.renderHTML(templateName: "news", track: track, bodyHTML: body)
+        let fullHTML = bridge.renderHTML(templateName: "news", track: track, bodyHTML: body, isDark: isDark)
         webView.loadHTMLString(fullHTML, baseURL: Bundle.main.bundleURL)
     }
 
     private func loadRemoteDetail() {
         guard !news.id.contains("_offline_") && !news.id.hasPrefix("myreading_") else { return }
         Task {
-            if let remote = try? await TodaiiUnifiedAPIClient.shared.fetchNewsDetail(track: track, id: news.id) {
+            if let remote = try? await TodaiiUnifiedAPIClient.shared.fetchNewsDetail(track: track, id: news.id, fallbackNews: news),
+               !remote.textbody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 await MainActor.run {
                     self.detail = remote
                     self.renderArticle()

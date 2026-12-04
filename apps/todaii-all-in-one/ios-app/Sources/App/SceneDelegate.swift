@@ -12,7 +12,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         let tabBar = MyTabBar()
         window.rootViewController = tabBar
-        window.overrideUserInterfaceStyle = MyThemes.shared.isDark ? .dark : .light
+        window.overrideUserInterfaceStyle = MyUserDefault.shared.hasExplicitNightModePreference
+            ? (MyUserDefault.shared.isNightMode ? .dark : .light)
+            : .unspecified
         window.tintColor = TodaiiTrackManager.shared.currentTrack.tintColor
         self.window = window
         window.makeKeyAndVisible()

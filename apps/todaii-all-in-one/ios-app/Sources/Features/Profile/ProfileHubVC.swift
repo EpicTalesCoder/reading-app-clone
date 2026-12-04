@@ -23,6 +23,18 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         tableView.reloadData()
     }
 
+    override func applyTheme() {
+        super.applyTheme()
+        tableView.reloadData()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyTheme()
+        }
+    }
+
     func numberOfSections(in tableView: UITableView) -> Int { 4 }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -46,6 +58,8 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "ProfCell") ?? UITableViewCell(style: .value1, reuseIdentifier: "ProfCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
         cell.accessoryView = nil
         cell.accessoryType = .none
 
@@ -77,7 +91,7 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         case (2, 0):
             cell.textLabel?.text = "OLED Night Mode"
             let sw = UISwitch()
-            sw.isOn = MyUserDefault.shared.isNightMode
+            sw.isOn = MyThemes.shared.isDark(for: traitCollection)
             sw.addTarget(self, action: #selector(toggleNight(_:)), for: .valueChanged)
             cell.accessoryView = sw
             cell.detailTextLabel?.text = nil

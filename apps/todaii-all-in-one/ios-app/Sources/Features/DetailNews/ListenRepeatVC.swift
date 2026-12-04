@@ -14,8 +14,7 @@ final class ListenRepeatVC: UIViewController, UITableViewDataSource, UITableView
     init(detail: ResultDetail, track: TodaiiTrack) {
         self.detail = detail
         self.track = track
-        let plain = (detail.title + "\n" + detail.textbody)
-            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        let plain = (detail.title + "\n" + detail.textbody).todaiiPlainText
         let parts = plain.components(separatedBy: CharacterSet(charactersIn: "。\n.!?"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count > 3 }
@@ -34,6 +33,8 @@ final class ListenRepeatVC: UIViewController, UITableViewDataSource, UITableView
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.isOpaque = false
         webView.backgroundColor = MyThemes.shared.backgroundColor
+        webView.scrollView.backgroundColor = MyThemes.shared.backgroundColor
+        NotificationCenter.default.addObserver(self, selector: #selector(handleThemeChanged), name: .todaiiThemeDidChange, object: nil)
 
         tableView.backgroundColor = .clear
         tableView.dataSource = self
@@ -54,14 +55,36 @@ final class ListenRepeatVC: UIViewController, UITableViewDataSource, UITableView
             tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
 
-        renderFocusedSentence()
+        renderFocusedSentence(speak: true)
     }
 
-    private func renderFocusedSentence() {
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            handleThemeChanged()
+        }
+    }
+
+    @objc private func handleThemeChanged() {
+        view.backgroundColor = MyThemes.shared.backgroundColor
+        webView.backgroundColor = MyThemes.shared.backgroundColor
+        webView.scrollView.backgroundColor = MyThemes.shared.backgroundColor
+        tableView.reloadData()
+        renderFocusedSentence(speak: false)
+    }
+
+    private func renderFocusedSentence(speak: Bool = true) {
         let s = sentences[min(selectedIndex, sentences.count - 1)]
-        let html = bridge.renderHTML(templateName: "sentence", track: track, bodyHTML: "<p>\(s)</p>")
+        let isDark = MyThemes.shared.isDark(for: traitCollection)
+        let html = bridge.renderHTML(templateName: "sentence", track: track, bodyHTML: "<p>\(s)</p>", isDark: isDark)
         webView.loadHTMLString(html, baseURL: Bundle.main.bundleURL)
-        AudioHelper.shared.speak(text: s, track: track)
+        if speak {
+            AudioHelper.shared.speak(text: s, track: track)
+        }
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sentences.count }
@@ -69,9 +92,11 @@ final class ListenRepeatVC: UIViewController, UITableViewDataSource, UITableView
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "SentCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "SentCell")
         cell.textLabel?.text = sentences[indexPath.row]
+        cell.textLabel?.textColor = MyThemes.shared.textColor
         cell.textLabel?.numberOfLines = 0
         cell.textLabel?.font = MyThemes.shared.uiFont(size: 15, track: track)
         cell.detailTextLabel?.text = "Tap to speak sentence #\(indexPath.row + 1)"
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
         cell.accessoryType = (indexPath.row == selectedIndex) ? .checkmark : .none
         cell.tintColor = track.tintColor

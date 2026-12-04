@@ -78,10 +78,10 @@ enum TodaiiTrack: String, CaseIterable, Codable {
         UIColor(named: colorAssetName) ?? UIColor.todaiiHex(fallbackTintHex)
     }
 
-    // Evidence: api-endpoints.txt
+    // Evidence: api-endpoints.txt & live Todaii v2 endpoints verified 2026-12-04
     var newsBaseURL: String {
         switch self {
-        case .japanese: return "https://easyjapanese.net/api/"
+        case .japanese: return "https://api2.easyjapanese.net/api/"
         case .chinese: return "https://api.easychinese.io/api/"
         case .korean: return "https://api.todaikorean.com/api/"
         case .english: return "https://api.todaienglish.com/api/"
@@ -91,9 +91,9 @@ enum TodaiiTrack: String, CaseIterable, Codable {
     var audioBaseURL: String {
         switch self {
         case .japanese: return "https://vod-stream.nhk.jp/news/easy_audio/"
-        case .chinese: return "https://easychinese.io/audios/"
+        case .chinese: return "https://admin.todaienglish.com/"
         case .korean: return "https://audio.todaikorean.com/audios/"
-        case .english: return "https://api.todaienglish.com/audios/"
+        case .english: return "https://admin.todaienglish.com/"
         }
     }
 

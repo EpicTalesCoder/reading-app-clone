@@ -25,6 +25,18 @@ final class ExamHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         tableView.reloadData()
     }
 
+    override func applyTheme() {
+        super.applyTheme()
+        tableView.reloadData()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyTheme()
+        }
+    }
+
     private func updateTitle() {
         navigationItem.title = TodaiiTrackManager.shared.currentTrack.examSectionTitle
     }
@@ -46,6 +58,8 @@ final class ExamHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         let track = TodaiiTrackManager.shared.currentTrack
         let cell = tableView.dequeueReusableCell(withIdentifier: "ExamCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "ExamCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
 
         if indexPath.section == 0 {
             let lvl = track.examLevels[indexPath.row]

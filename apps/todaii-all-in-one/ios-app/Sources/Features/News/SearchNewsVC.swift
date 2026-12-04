@@ -22,6 +22,7 @@ final class SearchNewsVC: UIViewController, UISearchBarDelegate, UITableViewData
 
         searchBar.delegate = self
         searchBar.placeholder = "Search keywords, topics, vocabulary..."
+        searchBar.tintColor = track.tintColor
         searchBar.translatesAutoresizingMaskIntoConstraints = false
 
         tableView.backgroundColor = .clear
@@ -69,6 +70,9 @@ final class SearchNewsVC: UIViewController, UISearchBarDelegate, UITableViewData
                 self.spinner.stopAnimating()
                 self.results = finalItems
                 self.tableView.reloadData()
+                if finalItems.isEmpty {
+                    NotificationBanner.show(title: "No articles found for '\(kw)'", in: self)
+                }
             }
         }
     }

@@ -27,61 +27,215 @@ final class TodaiiUnifiedAPIClient {
         }
     }
 
-    // MARK: - News Feed & Search & Detail
-    func fetchNews(track: TodaiiTrack, isDifficult: Bool, page: Int = 1, topic: String = "", source: String = "") async throws -> [News] {
-        var comps = URLComponents(string: track.newsBaseURL + "news/filter")!
-        var items: [URLQueryItem] = [
-            URLQueryItem(name: "type", value: isDifficult ? "difficult" : "easy"),
-            URLQueryItem(name: "page", value: "\(page)"),
-            URLQueryItem(name: "limit", value: "20")
-        ]
-        if !topic.isEmpty && topic != "All" { items.append(URLQueryItem(name: "topic", value: topic)) }
-        if !source.isEmpty && source != "All" { items.append(URLQueryItem(name: "source", value: source)) }
-        comps.queryItems = items
+    private static let posixUTCFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        return f
+    }()
 
-        let (data, _) = try await session.data(from: comps.url!)
-        if let wrapped = try? JSONDecoder().decode(NewsListResponse.self, from: data) {
-            let list = wrapped.results ?? wrapped.data ?? []
-            if !list.isEmpty { return list }
+    private func futureTimestampString() -> String {
+        Self.posixUTCFormatter.string(from: Date().addingTimeInterval(86_400))
+    }
+
+    private func postJSON(url: URL, body: [String: Any]) async throws -> Data {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
         }
-        if let arr = try? JSONDecoder().decode([News].self, from: data), !arr.isEmpty {
-            return arr
+        return data
+    }
+
+    private func getJSON(url: URL) async throws -> Data {
+        let (data, resp) = try await session.data(from: url)
+        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
+    private func apiTopicSlug(for topic: String, track: TodaiiTrack) -> String? {
+        let clean = topic.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty && clean != "all" else { return nil }
+        switch track {
+        case .japanese:
+            switch clean {
+            case "society", "life": return "society_life"
+            case "economy": return "economy_business"
+            case "culture": return "culture"
+            case "education": return "education-learning"
+            case "science", "technology": return "health"
+            case "world": return "around_the_world"
+            default: return clean
+            }
+        case .chinese:
+            switch clean {
+            case "life": return "lifestyle"
+            default: return clean
+            }
+        case .korean:
+            return clean
+        case .english:
+            switch clean {
+            case "science", "technology": return "science-and-technology"
+            case "economy": return "work-and-business"
+            case "society": return "politics-and-society"
+            case "life": return "lifestyle"
+            default: return clean
+            }
+        }
+    }
+
+    // MARK: - News Feed & Search & Detail
+    func fetchNews(
+        track: TodaiiTrack,
+        isDifficult: Bool,
+        page: Int = 1,
+        topic: String = "",
+        source: String = "",
+        beforeTimestamp: String? = nil
+    ) async throws -> [News] {
+        let limit = 20
+        let skip = max(0, (page - 1) * limit)
+        let mappedTopic = apiTopicSlug(for: topic, track: track)
+        var items: [News] = []
+
+        switch track {
+        case .japanese:
+            if isDifficult {
+                var c1 = URLComponents(string: track.newsBaseURL + "news/list")!
+                c1.queryItems = [URLQueryItem(name: "page", value: "\(page)"), URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "level", value: "1")]
+                var c2 = URLComponents(string: track.newsBaseURL + "news/list")!
+                c2.queryItems = [URLQueryItem(name: "page", value: "\(page)"), URLQueryItem(name: "limit", value: "10"), URLQueryItem(name: "level", value: "2")]
+                async let d1 = getJSON(url: c1.url!)
+                async let d2 = getJSON(url: c2.url!)
+                let l1 = (try? await TodaiiAPIParser.parseNewsList(data: d1, track: track, fallbackDifficult: true)) ?? []
+                let l2 = (try? await TodaiiAPIParser.parseNewsList(data: d2, track: track, fallbackDifficult: true)) ?? []
+                var seen = Set<String>()
+                items = (l1 + l2).filter { seen.insert($0.id).inserted }
+                    .sorted { ($0.pubDate ?? "") > ($1.pubDate ?? "") }
+            }
+            if items.isEmpty {
+                var comps = URLComponents(string: track.newsBaseURL + "news/list")!
+                comps.queryItems = [
+                    URLQueryItem(name: "page", value: "\(page)"),
+                    URLQueryItem(name: "limit", value: "\(limit)")
+                ]
+                if let data = try? await getJSON(url: comps.url!) {
+                    items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
+                }
+            }
+            if items.isEmpty {
+                let fallbackURL = URL(string: "https://api.easyjapanese.net/api/news/filter")!
+                let data = try await postJSON(url: fallbackURL, body: ["source": [], "type": "easy", "limit": limit, "skip": skip])
+                items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
+            }
+
+        case .chinese:
+            let url = URL(string: track.newsBaseURL + "news/filter")!
+            var body: [String: Any] = [
+                "timestamp": beforeTimestamp ?? futureTimestampString(),
+                "limit": limit,
+                "type": isDifficult ? "normal" : "easy"
+            ]
+            if let t = mappedTopic { body["topic"] = t }
+            let data = try await postJSON(url: url, body: body)
+            items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
+
+        case .korean:
+            let url = URL(string: track.newsBaseURL + "news/filter")!
+            let body: [String: Any] = [
+                "limit": limit,
+                "skip": skip,
+                "type": isDifficult ? "normal" : "easy"
+            ]
+            let data = try await postJSON(url: url, body: body)
+            items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
+            if items.isEmpty && isDifficult {
+                let retryData = try await postJSON(url: url, body: ["limit": limit, "skip": skip])
+                items = TodaiiAPIParser.parseNewsList(data: retryData, track: track, fallbackDifficult: false)
+            }
+
+        case .english:
+            let url = URL(string: track.newsBaseURL + "news/filter")!
+            var body: [String: Any] = [
+                "limit": limit,
+                "skip": skip,
+                "type": isDifficult ? "normal" : "easy"
+            ]
+            if let t = mappedTopic { body["topic"] = t }
+            let data = try await postJSON(url: url, body: body)
+            items = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: isDifficult)
+        }
+
+        if let t = mappedTopic, !items.isEmpty {
+            let cleanTopic = topic.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let filtered = items.filter { item in
+                let itemTopic = (item.topic ?? "").lowercased()
+                return itemTopic.contains(t.lowercased()) || itemTopic.contains(cleanTopic)
+            }
+            if !filtered.isEmpty {
+                items = filtered
+            }
+        }
+
+        if !items.isEmpty {
+            return items
         }
         throw URLError(.cannotParseResponse)
     }
 
     func searchNews(track: TodaiiTrack, keyword: String, page: Int = 1) async throws -> [News] {
-        var comps = URLComponents(string: track.newsBaseURL + "news/search")!
-        comps.queryItems = [
-            URLQueryItem(name: "keyword", value: keyword),
-            URLQueryItem(name: "page", value: "\(page)"),
-            URLQueryItem(name: "limit", value: "20")
-        ]
-        let (data, _) = try await session.data(from: comps.url!)
-        if let wrapped = try? JSONDecoder().decode(NewsListResponse.self, from: data) {
-            return wrapped.results ?? wrapped.data ?? []
+        let limit = 20
+        let skip = max(0, (page - 1) * limit)
+        switch track {
+        case .japanese:
+            let url = URL(string: track.newsBaseURL + "news/search")!
+            if let data = try? await postJSON(url: url, body: ["keyword": keyword, "limit": limit, "skip": skip]) {
+                let list = TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
+                if !list.isEmpty { return list }
+            }
+            let enc = keyword.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? keyword
+            let fallbackURL = URL(string: track.newsBaseURL + "v2/news/by-vocabulary?keyword=\(enc)")!
+            let data = try await getJSON(url: fallbackURL)
+            return TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
+
+        case .chinese, .korean, .english:
+            let url = URL(string: track.newsBaseURL + "news/search")!
+            let data = try await postJSON(url: url, body: ["key": keyword, "limit": limit, "skip": skip])
+            return TodaiiAPIParser.parseNewsList(data: data, track: track, fallbackDifficult: false)
         }
-        return (try? JSONDecoder().decode([News].self, from: data)) ?? []
     }
 
-    func fetchNewsDetail(track: TodaiiTrack, id: String) async throws -> ResultDetail {
+    func fetchNewsDetail(track: TodaiiTrack, id: String, fallbackNews: News? = nil) async throws -> ResultDetail {
         let url: URL
         switch track {
-        case .japanese, .chinese:
+        case .japanese:
+            var comps = URLComponents(string: track.newsBaseURL + "news/detail")!
+            comps.queryItems = [
+                URLQueryItem(name: "news_id", value: id),
+                URLQueryItem(name: "lang", value: MyUserDefault.shared.userLanguage)
+            ]
+            url = comps.url!
+        case .chinese:
             let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-            let path = track == .japanese ? "news/detail/\(enc)" : "detail/\(enc)"
-            url = URL(string: track.newsBaseURL + path)!
+            url = URL(string: track.newsBaseURL + "detail/\(enc)")!
         case .korean, .english:
             var comps = URLComponents(string: track.newsBaseURL + "news/detail")!
-            comps.queryItems = [URLQueryItem(name: "id", value: id)]
+            comps.queryItems = [URLQueryItem(name: "news_id", value: id)]
             url = comps.url!
         }
-        let (data, _) = try await session.data(from: url)
-        if let wrapped = try? JSONDecoder().decode(NewsDetailResponse.self, from: data),
-           let detail = wrapped.result ?? wrapped.data {
-            return detail
+        let data = try await getJSON(url: url)
+        if let parsed = TodaiiAPIParser.parseNewsDetail(data: data, track: track, fallbackNews: fallbackNews) {
+            return parsed
         }
-        return try JSONDecoder().decode(ResultDetail.self, from: data)
+        throw URLError(.cannotParseResponse)
     }
 
     // MARK: - Unified Dictionary (Word, Kanji/Hanzi, Grammar, Examples)

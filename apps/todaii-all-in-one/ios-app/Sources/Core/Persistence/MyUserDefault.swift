@@ -31,6 +31,15 @@ final class MyUserDefault {
         static let streakCount = "todaii_streak_count"
     }
 
+    var hasExplicitNightModePreference: Bool {
+        defaults.object(forKey: Keys.nightMode) != nil
+    }
+
+    func clearExplicitNightModePreference() {
+        defaults.removeObject(forKey: Keys.nightMode)
+        NotificationCenter.default.post(name: .todaiiThemeDidChange, object: nil)
+    }
+
     var isNightMode: Bool {
         get { defaults.bool(forKey: Keys.nightMode) }
         set {

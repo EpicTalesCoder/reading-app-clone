@@ -50,7 +50,7 @@ final class TagColorView: UILabel {
             if upper.contains("6") { return UIColor.todaiiHex("#E74C3C") }
             return track.tintColor
         case .korean:
-            return upper.contains("1") ? UIColor.todaiiHex("#2ECC71") : UIColor.todaiiHex("#1973E8")
+            return (upper.contains("II") || upper.contains("2")) ? UIColor.todaiiHex("#1973E8") : UIColor.todaiiHex("#2ECC71")
         case .english:
             if upper.contains("C2") || upper.contains("C1") { return UIColor.todaiiHex("#7550B9") }
             if upper.contains("B2") { return UIColor.todaiiHex("#387EF5") }

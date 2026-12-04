@@ -29,6 +29,22 @@ final class DictHubVC: BaseVC, UISearchBarDelegate, UITableViewDataSource, UITab
         refreshRecent()
     }
 
+    override func applyTheme() {
+        super.applyTheme()
+        drawCanvas.backgroundColor = MyThemes.shared.cardBackgroundColor
+        drawCanvas.layer.borderColor = MyThemes.shared.borderColor.resolvedColor(with: traitCollection).cgColor
+        strokeWebView.isOpaque = false
+        strokeWebView.backgroundColor = MyThemes.shared.backgroundColor
+        tableView.reloadData()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyTheme()
+        }
+    }
+
     private func updateTitle(_ track: TodaiiTrack) {
         navigationItem.title = "\(track.displayName) Dictionary"
     }
@@ -263,6 +279,8 @@ final class DictHubVC: BaseVC, UISearchBarDelegate, UITableViewDataSource, UITab
         let track = TodaiiTrackManager.shared.currentTrack
         let cell = tableView.dequeueReusableCell(withIdentifier: "DictCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "DictCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
 
         if toolsBar.selectedSegmentIndex == 2, let form = conjugation?.forms[indexPath.row] {
             cell.textLabel?.text = form.value

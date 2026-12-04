@@ -8,6 +8,7 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
     private var player: AVPlayer?
     private var sfxPlayer: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
+    private var playerObservers: [NSObjectProtocol] = []
     var onPlaybackStateChanged: ((Bool) -> Void)?
 
     var isPlaying: Bool {
@@ -29,12 +30,20 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
     func playAudioURL(_ urlString: String?, fallbackText: String, track: TodaiiTrack) {
         stop()
         configureSession()
-        if let s = urlString, !s.isEmpty, let url = resolveAudioURL(s, track: track) {
+        if let s = urlString, !s.isEmpty, let url = Self.resolveAudioURL(s, track: track) {
             let item = AVPlayerItem(url: url)
             let avPlayer = AVPlayer(playerItem: item)
-            avPlayer.rate = MyUserDefault.shared.audioRate
             player = avPlayer
+            let endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                self?.player = nil
+                self?.onPlaybackStateChanged?(false)
+            }
+            let failObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                self?.speak(text: fallbackText, track: track)
+            }
+            playerObservers = [endObs, failObs]
             avPlayer.play()
+            avPlayer.rate = MyUserDefault.shared.audioRate
             onPlaybackStateChanged?(true)
             return
         }
@@ -63,6 +72,10 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func stop() {
+        for obs in playerObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        playerObservers.removeAll()
         player?.pause()
         player = nil
         if synthesizer.isSpeaking {
@@ -82,11 +95,18 @@ final class AudioHelper: NSObject, AVSpeechSynthesizerDelegate {
         sfxPlayer?.play()
     }
 
-    private func resolveAudioURL(_ raw: String, track: TodaiiTrack) -> URL? {
-        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
-            return URL(string: raw)
+    static func resolveAudioURL(_ raw: String, track: TodaiiTrack) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return URL(string: trimmed)
         }
-        return URL(string: track.audioBaseURL + raw)
+        var cleanPath = trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+        let base = track.audioBaseURL
+        if base.hasSuffix("/audios/") && cleanPath.hasPrefix("audios/") {
+            cleanPath = String(cleanPath.dropFirst("audios/".count))
+        }
+        return URL(string: base + cleanPath)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

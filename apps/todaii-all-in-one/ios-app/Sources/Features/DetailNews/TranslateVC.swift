@@ -8,6 +8,7 @@ final class TranslateVC: UIViewController {
     private let statusLabel = UILabel()
     private let detail: ResultDetail
     private let track: TodaiiTrack
+    private var translatedText: String?
 
     init(detail: ResultDetail, track: TodaiiTrack) {
         self.detail = detail
@@ -31,7 +32,9 @@ final class TranslateVC: UIViewController {
 
         webView.isOpaque = false
         webView.backgroundColor = MyThemes.shared.backgroundColor
+        webView.scrollView.backgroundColor = MyThemes.shared.backgroundColor
         webView.translatesAutoresizingMaskIntoConstraints = false
+        NotificationCenter.default.addObserver(self, selector: #selector(handleThemeChanged), name: .todaiiThemeDidChange, object: nil)
 
         view.addSubview(statusLabel)
         view.addSubview(webView)
@@ -49,14 +52,47 @@ final class TranslateVC: UIViewController {
         renderAndTranslate()
     }
 
-    private func renderAndTranslate() {
-        let plain = detail.textbody.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        let html = bridge.renderHTML(templateName: "translate", track: track, bodyHTML: "<div id='orig'>\(detail.textbody)</div><hr><div id='tr'>Translating...</div>")
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            handleThemeChanged()
+        }
+    }
+
+    @objc private func handleThemeChanged() {
+        view.backgroundColor = MyThemes.shared.backgroundColor
+        statusLabel.textColor = MyThemes.shared.subtextColor
+        webView.backgroundColor = MyThemes.shared.backgroundColor
+        webView.scrollView.backgroundColor = MyThemes.shared.backgroundColor
+        renderHTMLOnly()
+    }
+
+    private func renderHTMLOnly() {
+        let isDark = MyThemes.shared.isDark(for: traitCollection)
+        let trContent = translatedText.map {
+            $0.replacingOccurrences(of: "\n", with: "<br>")
+        } ?? "Translating..."
+        let html = bridge.renderHTML(
+            templateName: "translate",
+            track: track,
+            bodyHTML: "<div id='orig'>\(detail.textbody)</div><hr><div id='tr'>\(trContent)</div>",
+            isDark: isDark
+        )
         webView.loadHTMLString(html, baseURL: Bundle.main.bundleURL)
+    }
+
+    private func renderAndTranslate() {
+        let plain = detail.textbody.todaiiPlainText
+        renderHTMLOnly()
 
         Task {
             let translated = (try? await TodaiiUnifiedAPIClient.shared.googleTranslate(text: String(plain.prefix(1500)), track: track)) ?? "Translation unavailable offline."
             await MainActor.run {
+                self.translatedText = translated
                 self.statusLabel.text = "Bilingual view (\(track.googleTranslateSourceCode) -> \(MyUserDefault.shared.userLanguage))"
                 let escaped = translated.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'").replacingOccurrences(of: "\n", with: "<br>")
                 self.webView.evaluateJavaScript("if(document.getElementById('tr')){document.getElementById('tr').innerHTML='\(escaped)';}", completionHandler: nil)

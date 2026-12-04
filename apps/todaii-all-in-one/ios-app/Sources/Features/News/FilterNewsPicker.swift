@@ -3,7 +3,7 @@ import UIKit
 // Port of Topic & Source filter sheet across all 4 Todaii apps
 final class FilterNewsPicker: UIViewController, UITableViewDataSource, UITableViewDelegate {
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
-    private let topics = ["All", "Society", "Economy", "Culture", "Science", "Education", "Sport", "Life"]
+    private let topics = ["All", "World", "Society", "Economy", "Technology", "Science", "Culture", "Education", "Sport", "Life"]
     private let track: TodaiiTrack
     private let selectedTopic: String
     private let onSelect: (String) -> Void
@@ -37,6 +37,7 @@ final class FilterNewsPicker: UIViewController, UITableViewDataSource, UITableVi
         let cell = tableView.dequeueReusableCell(withIdentifier: "TopicCell") ?? UITableViewCell(style: .default, reuseIdentifier: "TopicCell")
         let t = topics[indexPath.row]
         cell.textLabel?.text = t
+        cell.textLabel?.textColor = MyThemes.shared.textColor
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
         cell.accessoryType = (t == selectedTopic) ? .checkmark : .none
         cell.tintColor = track.tintColor

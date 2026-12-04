@@ -23,6 +23,7 @@ final class MyReadingVC: UIViewController, UITableViewDataSource, UITableViewDel
         titleField.placeholder = "Passage title..."
         titleField.borderStyle = .roundedRect
         titleField.backgroundColor = MyThemes.shared.cardBackgroundColor
+        titleField.textColor = MyThemes.shared.textColor
         titleField.translatesAutoresizingMaskIntoConstraints = false
 
         textView.font = MyThemes.shared.uiFont(size: 15, track: track)
@@ -78,6 +79,19 @@ final class MyReadingVC: UIViewController, UITableViewDataSource, UITableViewDel
         reloadList()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            view.backgroundColor = MyThemes.shared.backgroundColor
+            titleField.backgroundColor = MyThemes.shared.cardBackgroundColor
+            titleField.textColor = MyThemes.shared.textColor
+            textView.backgroundColor = MyThemes.shared.cardBackgroundColor
+            textView.textColor = MyThemes.shared.textColor
+            textView.layer.borderColor = MyThemes.shared.borderColor.resolvedColor(with: traitCollection).cgColor
+            tableView.reloadData()
+        }
+    }
+
     private func reloadList() {
         savedItems = Storage.shared.customReadings(for: track)
         tableView.reloadData()
@@ -106,7 +120,9 @@ final class MyReadingVC: UIViewController, UITableViewDataSource, UITableViewDel
         let cell = tableView.dequeueReusableCell(withIdentifier: "MyReadingCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "MyReadingCell")
         let item = savedItems[indexPath.row]
         cell.textLabel?.text = item.title
+        cell.textLabel?.textColor = MyThemes.shared.textColor
         cell.detailTextLabel?.text = item.bodyText
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
         cell.accessoryType = .disclosureIndicator
         return cell

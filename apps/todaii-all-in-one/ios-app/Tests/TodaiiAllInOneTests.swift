@@ -57,17 +57,118 @@ final class TodaiiAllInOneTests: XCTestCase {
 
     func testHTMLTemplatesAndXSMAXMetrics() {
         let bridge = NativeWebViewBridge()
-        for track in TodaiiTrack.allCases {
-            let html = bridge.renderHTML(templateName: "news", track: track, bodyHTML: "<p>Todaii Sample</p>")
-            XCTAssertTrue(html.contains("Todaii Sample"))
-            XCTAssertFalse(html.contains("<bodyColor>"))
-            XCTAssertFalse(html.contains("<news_body>"))
+        let savedNight = MyUserDefault.shared.hasExplicitNightModePreference
+        let prevNight = MyUserDefault.shared.isNightMode
+        defer {
+            if savedNight {
+                MyUserDefault.shared.isNightMode = prevNight
+            } else {
+                MyUserDefault.shared.clearExplicitNightModePreference()
+            }
         }
+
+        let templates = ["news", "sentence", "translate", "analysis_word"]
+        for track in TodaiiTrack.allCases {
+            for tpl in templates {
+                for dark in [false, true] {
+                    let html = bridge.renderHTML(templateName: tpl, track: track, bodyHTML: "<p>Todaii Sample</p>", isDark: dark)
+                    XCTAssertTrue(html.contains("Todaii Sample"))
+                    XCTAssertFalse(html.contains("<bodyColor>"))
+                    XCTAssertFalse(html.contains("<rubyColor>"))
+                    XCTAssertFalse(html.contains("<linkColor>"))
+                    XCTAssertFalse(html.contains("<marks-color>"))
+                    XCTAssertFalse(html.contains("<myFontSize>"))
+                    XCTAssertFalse(html.contains("<news_body>"))
+                    XCTAssertFalse(html.contains("pxpx"))
+                    if dark {
+                        XCTAssertTrue(html.contains("background-color: #121212"))
+                        XCTAssertTrue(html.contains("color: #F2F3F5"))
+                    } else {
+                        XCTAssertTrue(html.contains("background-color: #FFFFFF"))
+                        XCTAssertTrue(html.contains("color: #1D2129"))
+                    }
+                }
+            }
+        }
+
+        MyUserDefault.shared.showFurigana = false
+        MyUserDefault.shared.showUnderlines = false
+        let hiddenHTML = bridge.renderHTML(templateName: "news", track: .japanese, bodyHTML: "<p>Test</p>", isDark: true)
+        XCTAssertTrue(hiddenHTML.contains("rt { display: none !important;"))
+        XCTAssertTrue(hiddenHTML.contains("text-decoration: none !important;"))
+        MyUserDefault.shared.showFurigana = true
+        MyUserDefault.shared.showUnderlines = true
 
         XCTAssertEqual(TodaiiMetrics.xsMaxWidth, 414)
         XCTAssertEqual(TodaiiMetrics.xsMaxHeight, 896)
         XCTAssertEqual(TodaiiMetrics.portraitTopSafeArea, 44)
         XCTAssertEqual(TodaiiMetrics.portraitBottomSafeArea, 34)
+    }
+
+    func testTodaiiLiveJSONParsingAndPlainText() {
+        XCTAssertEqual("<ruby><rb><span class=\"jlpt-n5\">日本</span></rb><rt>にほん</rt></ruby> &amp; <b>Test</b>".todaiiPlainText, "日本 & Test")
+
+        // Japanese CouchDB envelope + numeric key & level + nested content.textbody
+        let jpFeed = """
+        {"results":[{"id":"jp1","key":1796320860000,"date":"2026-12-04","value":{"id":"jp1","level":2,"topic":"society_life","title":"<ruby><rb><span class=\\"jlpt-n3\\">東京</span></rb><rt>とうきょう</rt></ruby>ニュース","body":"<p>本文</p>","audio":"https://audios-news.easyjapanese.net/a.mp3","type":"easy","source":"TODAII"}}]}
+        """.data(using: .utf8)!
+        let jpList = TodaiiAPIParser.parseNewsList(data: jpFeed, track: .japanese, fallbackDifficult: false)
+        XCTAssertEqual(jpList.count, 1)
+        XCTAssertEqual(jpList[0].id, "jp1")
+        XCTAssertEqual(jpList[0].title, "東京ニュース")
+        XCTAssertEqual(jpList[0].level, "N2")
+        XCTAssertTrue(jpList[0].isDifficult)
+        XCTAssertEqual(jpList[0].bodyHTML, "<p>本文</p>")
+        XCTAssertTrue(jpList[0].rawTitleHTML?.contains("<ruby>") == true)
+
+        let jpDetail = """
+        {"status":200,"result":{"_id":"jp1","title":"<ruby>東京<rt>とうきょう</rt></ruby>","content":{"textbody":"<p>詳細</p>","audio":"https://audios-news.easyjapanese.net/a.mp3"}}}
+        """.data(using: .utf8)!
+        let jpParsedDetail = TodaiiAPIParser.parseNewsDetail(data: jpDetail, track: .japanese)
+        XCTAssertEqual(jpParsedDetail?.textbody, "<p>詳細</p>")
+
+        // Chinese array + audio dict + HSK levels
+        let cnFeed = """
+        [{"id":"cn1","key":"2026-12-03 01:52","value":{"id":"cn1","kind":"world","date":"2026-12-04 00:00","title":"<span class=\\"level1-1\\"><ruby>你好<rt>nǐhǎo</rt></ruby></span>","body":"<p>正文</p>","audio":{"204":"audios/cn/204/cn1.mp3"},"type":"normal","hsk":{"4":["发展"]}}}]
+        """.data(using: .utf8)!
+        let cnList = TodaiiAPIParser.parseNewsList(data: cnFeed, track: .chinese, fallbackDifficult: false)
+        XCTAssertEqual(cnList.count, 1)
+        XCTAssertEqual(cnList[0].title, "你好")
+        XCTAssertEqual(cnList[0].audio, "audios/cn/204/cn1.mp3")
+        XCTAssertEqual(cnList[0].level, "HSK 4")
+        XCTAssertTrue(cnList[0].isDifficult)
+
+        // Korean & English top-level detail with nested content.body
+        let krDetail = """
+        {"_id":"kr1","title":"<span>한국</span>","content":{"body":"<p>본문</p>","audio":"https://audio.todaikorean.com/audios/a.mp3"}}
+        """.data(using: .utf8)!
+        XCTAssertEqual(TodaiiAPIParser.parseNewsDetail(data: krDetail, track: .korean)?.textbody, "<p>본문</p>")
+
+        let enDetail = """
+        {"title":"<span>Smart</span>","content":{"body":"<p>Article</p>","audio":"audios/english/e1.mp3"}}
+        """.data(using: .utf8)!
+        let enParsed = TodaiiAPIParser.parseNewsDetail(data: enDetail, track: .english)
+        XCTAssertEqual(enParsed?.textbody, "<p>Article</p>")
+        XCTAssertEqual(enParsed?.audio, "audios/english/e1.mp3")
+    }
+
+    func testAudioURLNormalization() {
+        XCTAssertEqual(
+            AudioHelper.resolveAudioURL("audios/cn/204/abc.mp3", track: .chinese)?.absoluteString,
+            "https://admin.todaienglish.com/audios/cn/204/abc.mp3"
+        )
+        XCTAssertEqual(
+            AudioHelper.resolveAudioURL("audios/english/e1.mp3", track: .english)?.absoluteString,
+            "https://admin.todaienglish.com/audios/english/e1.mp3"
+        )
+        XCTAssertEqual(
+            AudioHelper.resolveAudioURL("audios/kor1.mp3", track: .korean)?.absoluteString,
+            "https://audio.todaikorean.com/audios/kor1.mp3"
+        )
+        XCTAssertEqual(
+            AudioHelper.resolveAudioURL("https://audios-news.easyjapanese.net/a.mp3", track: .japanese)?.absoluteString,
+            "https://audios-news.easyjapanese.net/a.mp3"
+        )
     }
 
     func testRSSFeedParser() {

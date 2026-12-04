@@ -61,6 +61,13 @@ final class MyTabBar: UITabBarController {
         navApp.titleTextAttributes = [.foregroundColor: MyThemes.shared.textColor]
         UINavigationBar.appearance().standardAppearance = navApp
         UINavigationBar.appearance().scrollEdgeAppearance = navApp
+        for vc in viewControllers ?? [] {
+            if let nav = vc as? UINavigationController {
+                nav.navigationBar.standardAppearance = navApp
+                nav.navigationBar.scrollEdgeAppearance = navApp
+                nav.navigationBar.tintColor = track.tintColor
+            }
+        }
 
         if let examNav = viewControllers?[2] {
             switch track {

@@ -31,6 +31,7 @@ final class DetailSettingsView: UIViewController {
 
         fontValueLabel.text = "\(Int(prefs.fontSize)) pt"
         fontValueLabel.font = .systemFont(ofSize: 14, weight: .bold)
+        fontValueLabel.textColor = MyThemes.shared.textColor
 
         furiganaSwitch.isOn = prefs.showFurigana
         furiganaSwitch.addTarget(self, action: #selector(toggleFurigana), for: .valueChanged)
@@ -38,7 +39,7 @@ final class DetailSettingsView: UIViewController {
         underlineSwitch.isOn = prefs.showUnderlines
         underlineSwitch.addTarget(self, action: #selector(underlineSwitchChanged), for: .valueChanged)
 
-        nightSwitch.isOn = prefs.isNightMode
+        nightSwitch.isOn = MyThemes.shared.isDark(for: traitCollection)
         nightSwitch.addTarget(self, action: #selector(toggleNight), for: .valueChanged)
 
         let stack = UIStackView()
@@ -61,9 +62,11 @@ final class DetailSettingsView: UIViewController {
     }
 
     private func makeRow(title: String, accessory: UIView) -> UIView {
-        let row = UIStackView(arrangedSubviews: [UILabel(), accessory])
-        (row.arrangedSubviews.first as? UILabel)?.text = title
-        (row.arrangedSubviews.first as? UILabel)?.font = .systemFont(ofSize: 16, weight: .medium)
+        let label = UILabel()
+        label.text = title
+        label.font = .systemFont(ofSize: 16, weight: .medium)
+        label.textColor = MyThemes.shared.textColor
+        let row = UIStackView(arrangedSubviews: [label, accessory])
         row.distribution = .equalSpacing
         return row
     }

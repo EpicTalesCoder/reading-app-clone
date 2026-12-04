@@ -5,7 +5,26 @@ final class MyThemes {
     static let shared = MyThemes()
 
     var isDark: Bool {
-        MyUserDefault.shared.isNightMode
+        if MyUserDefault.shared.hasExplicitNightModePreference {
+            return MyUserDefault.shared.isNightMode
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            if let keyWindow = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first {
+                return keyWindow.traitCollection.userInterfaceStyle == .dark
+            }
+        }
+        return UIScreen.main.traitCollection.userInterfaceStyle == .dark
+    }
+
+    func isDark(for traitCollection: UITraitCollection?) -> Bool {
+        if MyUserDefault.shared.hasExplicitNightModePreference {
+            return MyUserDefault.shared.isNightMode
+        }
+        if let tc = traitCollection {
+            return tc.userInterfaceStyle == .dark
+        }
+        return isDark
     }
 
     var primaryBlue: UIColor {
@@ -32,16 +51,49 @@ final class MyThemes {
         UIColor(named: "TodaiiBorder") ?? (isDark ? UIColor.todaiiHex("#2E2E32") : UIColor.todaiiHex("#E5E7EB"))
     }
 
+    func webBackgroundHex(isDark dark: Bool) -> String {
+        dark ? "#121212" : "#FFFFFF"
+    }
+
+    func webCardBackgroundHex(isDark dark: Bool) -> String {
+        dark ? "#1E1E1E" : "#F3F4F6"
+    }
+
+    func webTextHex(isDark dark: Bool) -> String {
+        dark ? "#F2F3F5" : "#1D2129"
+    }
+
+    func webSubtextHex(isDark dark: Bool) -> String {
+        dark ? "#9CA3AF" : "#6B7280"
+    }
+
+    func webBorderHex(isDark dark: Bool) -> String {
+        dark ? "#2E2E32" : "#E5E7EB"
+    }
+
+    func rubyHex(isDark dark: Bool) -> String {
+        dark ? "#D1D5DB" : "#4B5563"
+    }
+
+    func linkHex(isDark dark: Bool) -> String {
+        dark ? "#5D95FF" : "#387EF5"
+    }
+
+    func marksHex(isDark dark: Bool) -> String {
+        dark ? "rgba(93, 149, 255, 0.35)" : "rgba(56, 126, 245, 0.25)"
+    }
+
+    // CSS `<bodyColor>` in Todaii HTML templates is foreground text color, NOT background color.
     var bodyHex: String {
-        isDark ? "#121212" : "#FFFFFF"
+        webTextHex(isDark: isDark)
     }
 
     var rubyHex: String {
-        isDark ? "#F2F3F5" : "#1D2129"
+        rubyHex(isDark: isDark)
     }
 
     var linkHex: String {
-        isDark ? "#5D95FF" : "#387EF5"
+        linkHex(isDark: isDark)
     }
 
     // Bundled fonts from Japanese 4.5.6 & English 1.9.0 Info.plist UIAppFonts
@@ -78,7 +130,12 @@ final class MyThemes {
     }
 
     func applyWindowInterfaceStyle() {
-        let style: UIUserInterfaceStyle = isDark ? .dark : .light
+        let style: UIUserInterfaceStyle
+        if MyUserDefault.shared.hasExplicitNightModePreference {
+            style = MyUserDefault.shared.isNightMode ? .dark : .light
+        } else {
+            style = .unspecified
+        }
         for scene in UIApplication.shared.connectedScenes {
             guard let ws = scene as? UIWindowScene else { continue }
             for w in ws.windows {

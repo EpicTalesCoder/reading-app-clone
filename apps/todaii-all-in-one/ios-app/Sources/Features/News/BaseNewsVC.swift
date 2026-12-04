@@ -7,9 +7,15 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
     private let filterSummaryLabel = UILabel()
     private let tableView = UITableView()
     private let refreshControl = UIRefreshControl()
+    private let loadingSpinner = UIActivityIndicatorView(style: .medium)
 
     private var articles: [News] = []
     private var selectedTopic = "All"
+    private var currentPage = 1
+    private var isLoadingFeed = false
+    private var hasMorePages = true
+    private var isOfflineFallback = false
+    private var feedRequestID = UUID()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -30,9 +36,23 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         loadFeed()
     }
 
+    override func applyTheme() {
+        super.applyTheme()
+        filterSummaryLabel.textColor = MyThemes.shared.subtextColor
+        tableView.reloadData()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            applyTheme()
+        }
+    }
+
     private func updateHeaderTitle(for track: TodaiiTrack) {
         navigationItem.title = "Todaii \(track.displayName)"
-        filterSummaryLabel.text = "Track: \(track.nativeSubtitle) · Topic: \(selectedTopic)"
+        let offlineTag = isOfflineFallback ? " · Offline" : ""
+        filterSummaryLabel.text = "Track: \(track.nativeSubtitle) · Topic: \(selectedTopic)\(offlineTag)"
     }
 
     private func setupUI() {
@@ -61,9 +81,13 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         refreshControl.addTarget(self, action: #selector(refreshPulled), for: .valueChanged)
         tableView.translatesAutoresizingMaskIntoConstraints = false
 
+        loadingSpinner.hidesWhenStopped = true
+        loadingSpinner.translatesAutoresizingMaskIntoConstraints = false
+
         view.addSubview(difficultySegment)
         view.addSubview(filterSummaryLabel)
         view.addSubview(tableView)
+        view.addSubview(loadingSpinner)
 
         NSLayoutConstraint.activate([
             difficultySegment.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
@@ -77,7 +101,10 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
             tableView.topAnchor.constraint(equalTo: filterSummaryLabel.bottomAnchor, constant: 4),
             tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+
+            loadingSpinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            loadingSpinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
     }
 
@@ -103,33 +130,83 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         navigationController?.pushViewController(MyReadingVC(track: TodaiiTrackManager.shared.currentTrack), animated: true)
     }
 
-    private func loadFeed() {
+    private func loadFeed(page: Int = 1) {
         let track = TodaiiTrackManager.shared.currentTrack
-        updateHeaderTitle(for: track)
         let idx = difficultySegment.selectedSegmentIndex
         if idx == 2 {
+            feedRequestID = UUID()
+            isLoadingFeed = false
+            hasMorePages = false
+            isOfflineFallback = false
+            updateHeaderTitle(for: track)
             articles = Storage.shared.favoriteNews(for: track)
             refreshControl.endRefreshing()
+            loadingSpinner.stopAnimating()
             tableView.reloadData()
             return
         }
 
+        if page == 1 {
+            currentPage = 1
+            hasMorePages = true
+            isOfflineFallback = false
+            if articles.isEmpty && !refreshControl.isRefreshing {
+                loadingSpinner.startAnimating()
+            }
+        } else if isLoadingFeed || !hasMorePages || isOfflineFallback {
+            return
+        }
+
+        isLoadingFeed = true
+        let reqID = UUID()
+        feedRequestID = reqID
         let isDifficult = (idx == 1)
         let topicParam = selectedTopic == "All" ? "" : selectedTopic.lowercased()
+        let beforeTs = (page > 1) ? articles.last?.cursorKey : nil
+
         Task {
             do {
-                let remote = try await TodaiiUnifiedAPIClient.shared.fetchNews(track: track, isDifficult: isDifficult, page: 1, topic: topicParam)
+                let remote = try await TodaiiUnifiedAPIClient.shared.fetchNews(
+                    track: track,
+                    isDifficult: isDifficult,
+                    page: page,
+                    topic: topicParam,
+                    beforeTimestamp: beforeTs
+                )
                 await MainActor.run {
+                    guard reqID == self.feedRequestID else { return }
+                    self.isLoadingFeed = false
                     self.refreshControl.endRefreshing()
-                    self.articles = remote
+                    self.loadingSpinner.stopAnimating()
+                    self.isOfflineFallback = false
+                    self.currentPage = page
+                    if page == 1 {
+                        self.articles = remote
+                    } else {
+                        var existing = Set(self.articles.map { $0.id })
+                        let fresh = remote.filter { existing.insert($0.id).inserted }
+                        self.articles.append(contentsOf: fresh)
+                        if fresh.isEmpty { self.hasMorePages = false }
+                    }
+                    if remote.count < 5 { self.hasMorePages = false }
+                    self.updateHeaderTitle(for: track)
                     self.tableView.reloadData()
                 }
             } catch {
-                let fallback = OfflineLookupCoordinator.shared.fallbackNews(for: track, isDifficult: isDifficult)
                 await MainActor.run {
+                    guard reqID == self.feedRequestID else { return }
+                    self.isLoadingFeed = false
                     self.refreshControl.endRefreshing()
-                    self.articles = fallback
-                    self.tableView.reloadData()
+                    self.loadingSpinner.stopAnimating()
+                    if page == 1 {
+                        self.isOfflineFallback = true
+                        self.hasMorePages = false
+                        self.articles = OfflineLookupCoordinator.shared.fallbackNews(for: track, isDifficult: isDifficult)
+                        self.updateHeaderTitle(for: track)
+                        self.tableView.reloadData()
+                    } else {
+                        self.hasMorePages = false
+                    }
                 }
             }
         }
@@ -143,6 +220,12 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         let cell = tableView.dequeueReusableCell(withIdentifier: "NewsCell", for: indexPath) as! NewsCell
         cell.configure(with: articles[indexPath.row], track: TodaiiTrackManager.shared.currentTrack)
         return cell
+    }
+
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        if indexPath.row >= articles.count - 3 && !isLoadingFeed && hasMorePages && difficultySegment.selectedSegmentIndex != 2 {
+            loadFeed(page: currentPage + 1)
+        }
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
