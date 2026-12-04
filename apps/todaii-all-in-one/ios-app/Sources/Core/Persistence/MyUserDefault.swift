@@ -102,7 +102,17 @@ final class MyUserDefault {
     }
 
     var userLanguage: String {
-        get { defaults.string(forKey: Keys.userLanguage) ?? "en" }
+        get {
+            if let saved = defaults.string(forKey: Keys.userLanguage), !saved.isEmpty {
+                return saved
+            }
+            let pref = Locale.preferredLanguages.first?.lowercased() ?? "en"
+            if pref.hasPrefix("vi") { return "vi" }
+            if pref.hasPrefix("ja") { return "ja" }
+            if pref.hasPrefix("zh") { return "zh-CN" }
+            if pref.hasPrefix("ko") { return "ko" }
+            return "en"
+        }
         set { defaults.set(newValue, forKey: Keys.userLanguage) }
     }
 

@@ -29,6 +29,7 @@ final class VocabGamesVC: UIViewController {
         view.backgroundColor = MyThemes.shared.backgroundColor
 
         modeSegment.selectedSegmentIndex = 0
+        modeSegment.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
         modeSegment.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         modeSegment.translatesAutoresizingMaskIntoConstraints = false
 
@@ -95,7 +96,13 @@ final class VocabGamesVC: UIViewController {
                 var cfg = UIButton.Configuration.bordered()
                 cfg.title = opt
                 cfg.cornerStyle = .medium
-                cfg.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
+                cfg.titleLineBreakMode = .byWordWrapping
+                cfg.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+                cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                    var out = incoming
+                    out.font = .systemFont(ofSize: 15, weight: .medium)
+                    return out
+                }
                 let btn = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
                     guard let self = self else { return }
                     let ok = (opt == targetMean)
@@ -115,11 +122,21 @@ final class VocabGamesVC: UIViewController {
             micCfg.title = "Start / Stop Speaking Check"
             micCfg.baseBackgroundColor = track.tintColor
             micCfg.cornerStyle = .medium
+            micCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 15, weight: .semibold)
+                return out
+            }
             let micBtn = UIButton(configuration: micCfg, primaryAction: UIAction { [weak self] _ in
                 self?.toggleSpeechCheck(target: target)
             })
             var nextCfg = UIButton.Configuration.bordered()
             nextCfg.title = "Next Word"
+            nextCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 15, weight: .semibold)
+                return out
+            }
             let nextBtn = UIButton(configuration: nextCfg, primaryAction: UIAction { [weak self] _ in
                 self?.stopSpeech()
                 self?.idx += 1

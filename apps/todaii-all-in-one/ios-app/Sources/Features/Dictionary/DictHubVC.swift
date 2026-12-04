@@ -61,6 +61,7 @@ final class DictHubVC: BaseVC, UISearchBarDelegate, UITableViewDataSource, UITab
         searchBar.translatesAutoresizingMaskIntoConstraints = false
 
         toolsBar.selectedSegmentIndex = 0
+        toolsBar.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 12, weight: .semibold)], for: .normal)
         toolsBar.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         toolsBar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -219,6 +220,13 @@ final class DictHubVC: BaseVC, UISearchBarDelegate, UITableViewDataSource, UITab
                 for cand in candidates.prefix(5) {
                     var cfg = UIButton.Configuration.bordered()
                     cfg.title = cand
+                    cfg.titleLineBreakMode = .byClipping
+                    cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+                    cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                        var out = incoming
+                        out.font = .systemFont(ofSize: 15, weight: .semibold)
+                        return out
+                    }
                     let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
                         self?.searchBar.text = cand
                         self?.toolsBar.selectedSegmentIndex = 0

@@ -8,15 +8,16 @@ final class NotebookVC: UIViewController, UITableViewDataSource, UITableViewDele
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Vocabulary Notebooks"
+        title = "Notebooks"
         view.backgroundColor = MyThemes.shared.backgroundColor
 
-        let flashcardsItem = UIBarButtonItem(title: "Flashcards", style: .plain, target: self, action: #selector(openFlashcards))
-        let gamesItem = UIBarButtonItem(title: "Games", style: .plain, target: self, action: #selector(openGames))
+        let flashcardsItem = UIBarButtonItem(image: UIImage(systemName: "rectangle.stack"), style: .plain, target: self, action: #selector(openFlashcards))
+        let gamesItem = UIBarButtonItem(image: UIImage(systemName: "gamecontroller"), style: .plain, target: self, action: #selector(openGames))
         let addItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addWordTapped))
         navigationItem.rightBarButtonItems = [addItem, gamesItem, flashcardsItem]
 
         scopeSegment.selectedSegmentIndex = 0
+        scopeSegment.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
         scopeSegment.addTarget(self, action: #selector(scopeChanged), for: .valueChanged)
         scopeSegment.translatesAutoresizingMaskIntoConstraints = false
 
@@ -99,6 +100,12 @@ final class NotebookVC: UIViewController, UITableViewDataSource, UITableViewDele
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "NoteCell") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "NoteCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.textLabel?.numberOfLines = 1
+        cell.textLabel?.lineBreakMode = .byTruncatingTail
+        cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
+        cell.detailTextLabel?.numberOfLines = 2
+        cell.detailTextLabel?.lineBreakMode = .byTruncatingTail
         if words.isEmpty {
             cell.textLabel?.text = "No saved words yet"
             cell.detailTextLabel?.text = "Tap any word in News or Dictionary to save it here"
@@ -154,10 +161,31 @@ final class FlashcardNewVC: UIViewController {
 
         var prevCfg = UIButton.Configuration.bordered()
         prevCfg.title = "Previous"
+        prevCfg.titleLineBreakMode = .byClipping
+        prevCfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6)
+        prevCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 14, weight: .semibold)
+            return out
+        }
         var speakCfg = UIButton.Configuration.filled()
         speakCfg.title = "Speak"
+        speakCfg.titleLineBreakMode = .byClipping
+        speakCfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6)
+        speakCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 14, weight: .semibold)
+            return out
+        }
         var nextCfg = UIButton.Configuration.bordered()
         nextCfg.title = "Next"
+        nextCfg.titleLineBreakMode = .byClipping
+        nextCfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6)
+        nextCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 14, weight: .semibold)
+            return out
+        }
 
         let prevBtn = UIButton(configuration: prevCfg, primaryAction: UIAction { [weak self] _ in
             guard let self = self, !self.words.isEmpty else { return }

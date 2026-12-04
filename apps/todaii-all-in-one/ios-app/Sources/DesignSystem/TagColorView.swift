@@ -2,6 +2,8 @@ import UIKit
 
 // Evidence: news.html CSS classes across Japanese (jlpt-n5..n1), Chinese (hsk-1..6), Korean (topik-1..2), English (toeic/ielts)
 final class TagColorView: UILabel {
+    private let edgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         commonInit()
@@ -15,14 +17,31 @@ final class TagColorView: UILabel {
     private func commonInit() {
         font = .systemFont(ofSize: 11, weight: .bold)
         textAlignment = .center
+        numberOfLines = 1
+        lineBreakMode = .byClipping
         layer.cornerRadius = 6
         layer.masksToBounds = true
         textColor = .white
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: edgeInsets))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let base = super.intrinsicContentSize
+        return CGSize(
+            width: ceil(base.width + edgeInsets.left + edgeInsets.right),
+            height: max(20, ceil(base.height + edgeInsets.top + edgeInsets.bottom))
+        )
     }
 
     func configure(text: String, color: UIColor) {
-        self.text = "  \(text)  "
+        self.text = text
         self.backgroundColor = color
+        invalidateIntrinsicContentSize()
     }
 
     func configureDifficulty(isDifficult: Bool, track: TodaiiTrack) {

@@ -50,7 +50,7 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         switch section {
         case 0: return 5
         case 1: return 3
-        case 2: return 4
+        case 2: return 5
         default: return 2
         }
     }
@@ -58,8 +58,14 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "ProfCell") ?? UITableViewCell(style: .value1, reuseIdentifier: "ProfCell")
         cell.backgroundColor = MyThemes.shared.cardBackgroundColor
+        cell.textLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         cell.textLabel?.textColor = MyThemes.shared.textColor
+        cell.textLabel?.numberOfLines = 1
+        cell.textLabel?.lineBreakMode = .byTruncatingTail
+        cell.detailTextLabel?.font = .systemFont(ofSize: 13, weight: .regular)
         cell.detailTextLabel?.textColor = MyThemes.shared.subtextColor
+        cell.detailTextLabel?.numberOfLines = 1
+        cell.detailTextLabel?.lineBreakMode = .byTruncatingTail
         cell.accessoryView = nil
         cell.accessoryType = .none
 
@@ -67,25 +73,25 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         switch (indexPath.section, indexPath.row) {
         case (0, 0):
             let total = Storage.shared.summaryCounts()
-            cell.textLabel?.text = "🔥 Streak: \(MyUserDefault.shared.streakCount) day(s)"
+            cell.textLabel?.text = "🔥 Streak: \(MyUserDefault.shared.streakCount)d"
             cell.detailTextLabel?.text = "\(total.read) read · \(total.words) words"
         case (0, 1...4):
             let t = TodaiiTrack.allCases[indexPath.row - 1]
             let s = Storage.shared.summaryCounts(for: t)
             cell.textLabel?.text = "\(t.flagEmoji) \(t.displayName)"
-            cell.detailTextLabel?.text = "\(s.read) read · \(s.words) words · \(s.exams) exams"
+            cell.detailTextLabel?.text = "\(s.read) read · \(s.words) words"
             cell.accessoryType = (t == track) ? .checkmark : .none
             cell.tintColor = t.tintColor
         case (1, 0):
-            cell.textLabel?.text = "Vocabulary Notebooks & Flashcards"
+            cell.textLabel?.text = "Vocabulary Notebooks"
             cell.detailTextLabel?.text = "\(Storage.shared.savedWords(for: nil).count)"
             cell.accessoryType = .disclosureIndicator
         case (1, 1):
-            cell.textLabel?.text = "My Reading (Custom Passage Reader)"
+            cell.textLabel?.text = "My Reading"
             cell.detailTextLabel?.text = track.displayName
             cell.accessoryType = .disclosureIndicator
         case (1, 2):
-            cell.textLabel?.text = "Switch Language Track"
+            cell.textLabel?.text = "Switch Track"
             cell.detailTextLabel?.text = "\(track.flagEmoji) \(track.displayName)"
             cell.accessoryType = .disclosureIndicator
         case (2, 0):
@@ -96,15 +102,19 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
             cell.accessoryView = sw
             cell.detailTextLabel?.text = nil
         case (2, 1):
-            cell.textLabel?.text = "Article Font Size"
+            cell.textLabel?.text = "Font Size"
             cell.detailTextLabel?.text = "\(Int(MyUserDefault.shared.fontSize)) pt"
             cell.accessoryType = .disclosureIndicator
         case (2, 2):
-            cell.textLabel?.text = "English Voice Accent"
-            cell.detailTextLabel?.text = MyUserDefault.shared.englishVoiceAccent.uppercased()
+            cell.textLabel?.text = "Translate Language"
+            cell.detailTextLabel?.text = MyUserDefault.shared.userLanguage.uppercased()
             cell.accessoryType = .disclosureIndicator
         case (2, 3):
-            cell.textLabel?.text = "Audio Playback Speed"
+            cell.textLabel?.text = "English Accent"
+            cell.detailTextLabel?.text = MyUserDefault.shared.englishVoiceAccent.uppercased()
+            cell.accessoryType = .disclosureIndicator
+        case (2, 4):
+            cell.textLabel?.text = "Playback Speed"
             cell.detailTextLabel?.text = String(format: "%.2gx", MyUserDefault.shared.audioRate)
             cell.accessoryType = .disclosureIndicator
         case (3, 0):
@@ -112,14 +122,14 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
                 cell.textLabel?.text = "Signed In (\(email))"
                 cell.detailTextLabel?.text = "Sign Out"
             } else {
-                cell.textLabel?.text = "Sign In (Todaii Account)"
+                cell.textLabel?.text = "Sign In (Todaii)"
                 cell.detailTextLabel?.text = "Guest"
             }
             cell.accessoryType = .disclosureIndicator
         default:
-            let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.7"
-            let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "564"
-            cell.textLabel?.text = "Todaii All-in-One (iOS 16.1.1 XS Max)"
+            let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.8"
+            let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "565"
+            cell.textLabel?.text = "Todaii All-in-One"
             cell.detailTextLabel?.text = "v\(v) (\(b))"
         }
         return cell
@@ -146,9 +156,15 @@ final class ProfileHubVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
             vc.onSettingsUpdated = { [weak self] in self?.tableView.reloadData() }
             present(UINavigationController(rootViewController: vc), animated: true)
         case (2, 2):
-            MyUserDefault.shared.englishVoiceAccent = (MyUserDefault.shared.englishVoiceAccent == "uk") ? "us" : "uk"
+            let langs = ["vi", "en", "ja", "zh-CN", "ko"]
+            let cur = MyUserDefault.shared.userLanguage
+            let idx = langs.firstIndex(of: cur) ?? 0
+            MyUserDefault.shared.userLanguage = langs[(idx + 1) % langs.count]
             tableView.reloadData()
         case (2, 3):
+            MyUserDefault.shared.englishVoiceAccent = (MyUserDefault.shared.englishVoiceAccent == "uk") ? "us" : "uk"
+            tableView.reloadData()
+        case (2, 4):
             let rates: [Float] = [0.75, 1.0, 1.15, 1.35]
             let cur = MyUserDefault.shared.audioRate
             let next = rates.first(where: { $0 > cur + 0.02 }) ?? rates[0]

@@ -52,7 +52,7 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
     private func updateHeaderTitle(for track: TodaiiTrack) {
         navigationItem.title = "Todaii \(track.displayName)"
         let offlineTag = isOfflineFallback ? " · Offline" : ""
-        filterSummaryLabel.text = "Track: \(track.nativeSubtitle) · Topic: \(selectedTopic)\(offlineTag)"
+        filterSummaryLabel.text = "\(track.nativeSubtitle) · \(selectedTopic)\(offlineTag)"
     }
 
     private func setupUI() {
@@ -65,11 +65,16 @@ final class BaseNewsVC: BaseVC, UITableViewDataSource, UITableViewDelegate {
         navigationItem.rightBarButtonItems = [searchItem, filterItem, myReadingItem]
 
         difficultySegment.selectedSegmentIndex = 0
+        difficultySegment.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
         difficultySegment.addTarget(self, action: #selector(segmentChanged), for: .valueChanged)
         difficultySegment.translatesAutoresizingMaskIntoConstraints = false
 
         filterSummaryLabel.font = .systemFont(ofSize: 12, weight: .medium)
         filterSummaryLabel.textColor = MyThemes.shared.subtextColor
+        filterSummaryLabel.numberOfLines = 1
+        filterSummaryLabel.lineBreakMode = .byTruncatingTail
+        filterSummaryLabel.adjustsFontSizeToFitWidth = true
+        filterSummaryLabel.minimumScaleFactor = 0.85
         filterSummaryLabel.translatesAutoresizingMaskIntoConstraints = false
 
         tableView.backgroundColor = .clear

@@ -28,16 +28,29 @@ final class OnboardingVC: UIViewController {
 
         for tr in tracks {
             var cfg = UIButton.Configuration.filled()
-            cfg.title = "\(tr.flagEmoji)  \(tr.displayName) — \(tr.nativeSubtitle)"
+            cfg.title = "\(tr.flagEmoji)  \(tr.displayName)"
+            cfg.subtitle = tr.nativeSubtitle
+            cfg.titleAlignment = .leading
             cfg.baseBackgroundColor = tr.tintColor.withAlphaComponent(0.14)
             cfg.baseForegroundColor = tr.tintColor
             cfg.cornerStyle = .large
-            cfg.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 16, weight: .bold)
+                return out
+            }
+            cfg.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 13, weight: .medium)
+                return out
+            }
             let btn = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
                 TodaiiTrackManager.shared.currentTrack = tr
                 MyUserDefault.shared.hasSeenOnboarding = true
                 self?.dismiss(animated: true)
             })
+            btn.contentHorizontalAlignment = .leading
             stack.addArrangedSubview(btn)
         }
 

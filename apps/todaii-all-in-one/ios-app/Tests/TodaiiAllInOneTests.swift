@@ -213,4 +213,29 @@ final class TodaiiAllInOneTests: XCTestCase {
         let emptyHits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: "   \n  ", track: .japanese)
         XCTAssertTrue(emptyHits.isEmpty)
     }
+
+    func testGoogleTranslateHelpersAndSelectionClearedShim() {
+        XCTAssertEqual(TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: .english, requested: "en"), "vi")
+        XCTAssertEqual(TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: .japanese, requested: "vi"), "vi")
+        XCTAssertEqual(TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: .japanese, requested: "ja"), "en")
+
+        let longText = String(repeating: "日本政府は新しい方針を検討しています。", count: 60)
+        let chunks = TodaiiUnifiedAPIClient.chunkTextForTranslation(longText, maxLength: 400)
+        XCTAssertGreaterThan(chunks.count, 1)
+        for c in chunks {
+            XCTAssertLessThanOrEqual(c.count, 400)
+        }
+
+        let c5Data = "[\"Xin chào thế giới\"]".data(using: .utf8)!
+        XCTAssertEqual(TodaiiUnifiedAPIClient.parseGoogleTranslateResponse(data: c5Data), "Xin chào thế giới")
+
+        let c5Auto = "[[\"Xin chào\",\"en\"]]".data(using: .utf8)!
+        XCTAssertEqual(TodaiiUnifiedAPIClient.parseGoogleTranslateResponse(data: c5Auto), "Xin chào")
+
+        let gtxData = "[[[\"Câu một. \",\"Sentence 1.\",null,null,1],[\"Câu hai.\",\"Sentence 2.\",null,null,1]],null,\"en\"]".data(using: .utf8)!
+        XCTAssertEqual(TodaiiUnifiedAPIClient.parseGoogleTranslateResponse(data: gtxData), "Câu một. Câu hai.")
+
+        let mmData = "{\"responseData\":{\"translatedText\":\"Kính thông minh\"}}".data(using: .utf8)!
+        XCTAssertEqual(TodaiiUnifiedAPIClient.parseGoogleTranslateResponse(data: mmData), "Kính thông minh")
+    }
 }

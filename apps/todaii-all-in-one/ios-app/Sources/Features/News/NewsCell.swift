@@ -36,10 +36,18 @@ final class NewsCell: UITableViewCell {
         thumbView.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.numberOfLines = 2
+        titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         descLabel.numberOfLines = 2
+        descLabel.lineBreakMode = .byTruncatingTail
         descLabel.translatesAutoresizingMaskIntoConstraints = false
+        metaLabel.numberOfLines = 1
+        metaLabel.lineBreakMode = .byTruncatingTail
+        metaLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        metaLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         metaLabel.translatesAutoresizingMaskIntoConstraints = false
+        levelBadge.setContentHuggingPriority(.required, for: .horizontal)
+        levelBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
         levelBadge.translatesAutoresizingMaskIntoConstraints = false
 
         card.addSubview(thumbView)
@@ -71,7 +79,7 @@ final class NewsCell: UITableViewCell {
             levelBadge.topAnchor.constraint(greaterThanOrEqualTo: thumbView.bottomAnchor, constant: 8),
             levelBadge.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             levelBadge.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
-            levelBadge.heightAnchor.constraint(equalToConstant: 20),
+            levelBadge.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
 
             metaLabel.centerYAnchor.constraint(equalTo: levelBadge.centerYAnchor),
             metaLabel.leadingAnchor.constraint(equalTo: levelBadge.trailingAnchor, constant: 8),

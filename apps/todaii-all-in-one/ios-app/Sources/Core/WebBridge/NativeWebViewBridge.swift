@@ -6,6 +6,7 @@ import WebKit
 final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     var onLookupText: ((String) -> Void)?
+    var onSelectionCleared: (() -> Void)?
     var onHighlightRequested: ((String) -> Void)?
 
     func attach(to webView: WKWebView) {
@@ -41,6 +42,9 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
                         clearTimeout(selTimer);
                         var txt = (payload.content || payload.word || payload.text || payload.selectedText || '').trim();
                         if (!txt) {
+                            selTimer = setTimeout(function() {
+                                postBridge('onSelectionCleared', {});
+                            }, 150);
                             if (cb) { try { cb({}); } catch(e) {} }
                             return;
                         }
@@ -73,6 +77,7 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
     func detach() {
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "todaiiBridge")
         onLookupText = nil
+        onSelectionCleared = nil
         onHighlightRequested = nil
         webView = nil
     }
@@ -81,7 +86,11 @@ final class NativeWebViewBridge: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any] else { return }
         let handler = (body["handler"] as? String) ?? ""
         let data = (body["data"] as? [String: Any]) ?? [:]
-        if handler == "onSelectionChange" || handler == "registerRubyEvent" {
+        if handler == "onSelectionCleared" {
+            DispatchQueue.main.async { [weak self] in
+                self?.onSelectionCleared?()
+            }
+        } else if handler == "onSelectionChange" || handler == "registerRubyEvent" {
             let word = (data["content"] as? String)
                 ?? (data["word"] as? String)
                 ?? (data["text"] as? String)

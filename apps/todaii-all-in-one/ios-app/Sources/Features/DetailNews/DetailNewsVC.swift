@@ -16,14 +16,15 @@ final class DetailNewsVC: UIViewController {
     private var detail: ResultDetail
     private var favItem: UIBarButtonItem?
 
+    private let translatePromptButton = UIButton(type: .system)
     private let lookupCard = UIView()
     private let lookupWordLabel = UILabel()
     private let lookupBadgeLabel = TagColorView()
     private let lookupMeanLabel = UILabel()
-    private var lookupDebounceWorkItem: DispatchWorkItem?
+    private var pendingSelectedWord: String?
     private var lookupTask: Task<Void, Never>?
     private var currentLookupEntry: UnifiedDictEntry?
-    private var lastLookedUpWord: String?
+    private var activeLookupWord: String?
 
     init(news: News, track: TodaiiTrack) {
         self.news = news
@@ -61,7 +62,10 @@ final class DetailNewsVC: UIViewController {
         setupLayout()
         bridge.attach(to: webView)
         bridge.onLookupText = { [weak self] word in
-            self?.lookupSelectedWord(word)
+            self?.handleTextSelection(word)
+        }
+        bridge.onSelectionCleared = { [weak self] in
+            self?.hideTranslatePrompt()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(renderArticle), name: .todaiiSettingsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(renderArticle), name: .todaiiThemeDidChange, object: nil)
@@ -103,7 +107,6 @@ final class DetailNewsVC: UIViewController {
     }
 
     deinit {
-        lookupDebounceWorkItem?.cancel()
         lookupTask?.cancel()
         bridge.detach()
         NotificationCenter.default.removeObserver(self)
@@ -128,6 +131,36 @@ final class DetailNewsVC: UIViewController {
         navigationItem.rightBarButtonItems = [settings, fav]
     }
 
+    private func makeCompactButtonConfig(
+        title: String,
+        imageName: String? = nil,
+        filled: Bool = false,
+        fontSize: CGFloat = 13,
+        insets: NSDirectionalEdgeInsets = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4)
+    ) -> UIButton.Configuration {
+        var cfg = filled ? UIButton.Configuration.filled() : UIButton.Configuration.bordered()
+        cfg.title = title
+        if let imageName = imageName {
+            cfg.image = UIImage(systemName: imageName, withConfiguration: UIImage.SymbolConfiguration(pointSize: fontSize, weight: .semibold))
+            cfg.imagePadding = 5
+        }
+        if filled {
+            cfg.baseBackgroundColor = track.tintColor
+            cfg.baseForegroundColor = .white
+        } else {
+            cfg.baseForegroundColor = track.tintColor
+        }
+        cfg.cornerStyle = .medium
+        cfg.contentInsets = insets
+        cfg.titleLineBreakMode = .byClipping
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: fontSize, weight: .semibold)
+            return out
+        }
+        return cfg
+    }
+
     private func setupLayout() {
         webView.isOpaque = false
         webView.backgroundColor = MyThemes.shared.backgroundColor
@@ -143,10 +176,18 @@ final class DetailNewsVC: UIViewController {
         playButton.setTitle(" Listen", for: .normal)
         playButton.tintColor = track.tintColor
         playButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        playButton.titleLabel?.numberOfLines = 1
+        playButton.titleLabel?.lineBreakMode = .byClipping
+        playButton.setContentHuggingPriority(.required, for: .horizontal)
+        playButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         playButton.addTarget(self, action: #selector(togglePlayAudio), for: .touchUpInside)
 
         speedButton.setTitle(String(format: "%.2gx", MyUserDefault.shared.audioRate), for: .normal)
         speedButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        speedButton.titleLabel?.numberOfLines = 1
+        speedButton.titleLabel?.lineBreakMode = .byClipping
+        speedButton.setContentHuggingPriority(.required, for: .horizontal)
+        speedButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         speedButton.tintColor = MyThemes.shared.textColor
         speedButton.addTarget(self, action: #selector(cycleSpeed), for: .touchUpInside)
 
@@ -159,7 +200,7 @@ final class DetailNewsVC: UIViewController {
 
         toolbarStack.axis = .horizontal
         toolbarStack.distribution = .fillEqually
-        toolbarStack.spacing = 8
+        toolbarStack.spacing = 6
         toolbarStack.translatesAutoresizingMaskIntoConstraints = false
 
         let actionSpecs: [(String, Selector)] = [
@@ -169,12 +210,7 @@ final class DetailNewsVC: UIViewController {
             ("Vocab", #selector(openVocabReview))
         ]
         for (titleText, sel) in actionSpecs {
-            var cfg = UIButton.Configuration.bordered()
-            cfg.title = titleText
-            cfg.baseForegroundColor = track.tintColor
-            cfg.cornerStyle = .medium
-            let btn = UIButton(configuration: cfg)
-            btn.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+            let btn = UIButton(configuration: makeCompactButtonConfig(title: titleText, fontSize: 13))
             btn.addTarget(self, action: sel, for: .touchUpInside)
             toolbarStack.addArrangedSubview(btn)
         }
@@ -182,6 +218,7 @@ final class DetailNewsVC: UIViewController {
         view.addSubview(audioBar)
         view.addSubview(webView)
         view.addSubview(toolbarStack)
+        setupTranslatePromptButton()
         setupLookupCard()
 
         NSLayoutConstraint.activate([
@@ -200,10 +237,34 @@ final class DetailNewsVC: UIViewController {
             webView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -8),
 
+            translatePromptButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+            translatePromptButton.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -10),
+            translatePromptButton.heightAnchor.constraint(equalToConstant: 38),
+
             lookupCard.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             lookupCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             lookupCard.bottomAnchor.constraint(equalTo: toolbarStack.topAnchor, constant: -8)
         ])
+    }
+
+    private func setupTranslatePromptButton() {
+        var cfg = makeCompactButtonConfig(
+            title: "Translate",
+            imageName: "globe",
+            filled: true,
+            fontSize: 13,
+            insets: NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        )
+        cfg.cornerStyle = .capsule
+        translatePromptButton.configuration = cfg
+        translatePromptButton.isHidden = true
+        translatePromptButton.layer.shadowColor = UIColor.black.cgColor
+        translatePromptButton.layer.shadowOpacity = 0.22
+        translatePromptButton.layer.shadowOffset = CGSize(width: 0, height: 3)
+        translatePromptButton.layer.shadowRadius = 6
+        translatePromptButton.translatesAutoresizingMaskIntoConstraints = false
+        translatePromptButton.addTarget(self, action: #selector(translatePromptTapped), for: .touchUpInside)
+        view.addSubview(translatePromptButton)
     }
 
     private func setupLookupCard() {
@@ -221,10 +282,10 @@ final class DetailNewsVC: UIViewController {
         lookupWordLabel.font = .systemFont(ofSize: 16, weight: .bold)
         lookupWordLabel.textColor = MyThemes.shared.textColor
         lookupWordLabel.numberOfLines = 2
+        lookupWordLabel.lineBreakMode = .byTruncatingTail
         lookupWordLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         lookupBadgeLabel.isHidden = true
-        lookupBadgeLabel.setContentHuggingPriority(.required, for: .horizontal)
 
         let closeBtn = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
             self?.dismissLookupCard()
@@ -232,6 +293,7 @@ final class DetailNewsVC: UIViewController {
         closeBtn.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
         closeBtn.tintColor = MyThemes.shared.subtextColor
         closeBtn.setContentHuggingPriority(.required, for: .horizontal)
+        closeBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let headerRow = UIStackView(arrangedSubviews: [lookupWordLabel, lookupBadgeLabel, UIView(), closeBtn])
         headerRow.axis = .horizontal
@@ -241,25 +303,14 @@ final class DetailNewsVC: UIViewController {
         lookupMeanLabel.font = .systemFont(ofSize: 14, weight: .regular)
         lookupMeanLabel.textColor = MyThemes.shared.subtextColor
         lookupMeanLabel.numberOfLines = 4
+        lookupMeanLabel.lineBreakMode = .byTruncatingTail
 
-        var speakCfg = UIButton.Configuration.bordered()
-        speakCfg.title = "Pronounce"
-        speakCfg.image = UIImage(systemName: "speaker.wave.2.fill")
-        speakCfg.imagePadding = 5
-        speakCfg.baseForegroundColor = track.tintColor
-        speakCfg.cornerStyle = .medium
-        let speakBtn = UIButton(configuration: speakCfg, primaryAction: UIAction { [weak self] _ in
-            guard let self = self, let word = self.currentLookupEntry?.word ?? self.lastLookedUpWord else { return }
+        let speakBtn = UIButton(configuration: makeCompactButtonConfig(title: "Pronounce", imageName: "speaker.wave.2.fill", filled: false, fontSize: 13), primaryAction: UIAction { [weak self] _ in
+            guard let self = self, let word = self.currentLookupEntry?.word ?? self.activeLookupWord else { return }
             AudioHelper.shared.speak(text: word, track: self.track)
         })
 
-        var saveCfg = UIButton.Configuration.filled()
-        saveCfg.title = "Save"
-        saveCfg.image = UIImage(systemName: "bookmark.fill")
-        saveCfg.imagePadding = 5
-        saveCfg.baseBackgroundColor = track.tintColor
-        saveCfg.cornerStyle = .medium
-        let saveBtn = UIButton(configuration: saveCfg, primaryAction: UIAction { [weak self] _ in
+        let saveBtn = UIButton(configuration: makeCompactButtonConfig(title: "Save", imageName: "bookmark.fill", filled: true, fontSize: 13), primaryAction: UIAction { [weak self] _ in
             guard let self = self, let entry = self.currentLookupEntry else { return }
             Storage.shared.saveWord(entry)
             NotificationBanner.show(title: "Saved '\(entry.word)'", in: self)
@@ -279,12 +330,22 @@ final class DetailNewsVC: UIViewController {
         view.addSubview(lookupCard)
     }
 
+    private func hideTranslatePrompt() {
+        pendingSelectedWord = nil
+        translatePromptButton.isHidden = true
+    }
+
     private func dismissLookupCard() {
-        lookupDebounceWorkItem?.cancel()
         lookupTask?.cancel()
         lookupCard.isHidden = true
         currentLookupEntry = nil
-        lastLookedUpWord = nil
+        activeLookupWord = nil
+    }
+
+    @objc private func translatePromptTapped() {
+        guard let word = pendingSelectedWord, !word.isEmpty else { return }
+        hideTranslatePrompt()
+        performLookupAndTranslate(for: word)
     }
 
     @objc private func renderArticle() {
@@ -317,53 +378,73 @@ final class DetailNewsVC: UIViewController {
         }
     }
 
-    private func lookupSelectedWord(_ rawWord: String) {
+    private func handleTextSelection(_ rawWord: String) {
         let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'“”‘’「」『』()[]{}.,!?;:。、！？"))
         let cleaned = rawWord.trimmingCharacters(in: trimSet)
-        guard !cleaned.isEmpty, cleaned.count <= 120 else { return }
-        if cleaned == lastLookedUpWord && !lookupCard.isHidden {
+        guard !cleaned.isEmpty, cleaned.count <= 200 else {
+            hideTranslatePrompt()
             return
         }
+        pendingSelectedWord = cleaned
+        translatePromptButton.isHidden = false
+    }
 
-        lookupDebounceWorkItem?.cancel()
+    private func performLookupAndTranslate(for cleaned: String) {
         lookupTask?.cancel()
+        activeLookupWord = cleaned
+        currentLookupEntry = UnifiedDictEntry(word: cleaned, phonetic: "", mean: "Translating...", track: track)
+        lookupWordLabel.text = cleaned
+        lookupBadgeLabel.isHidden = true
+        lookupMeanLabel.text = "Translating..."
+        lookupCard.isHidden = false
 
-        let work = DispatchWorkItem { [weak self] in
+        lookupTask = Task { [weak self] in
             guard let self = self else { return }
-            self.lastLookedUpWord = cleaned
-            self.currentLookupEntry = UnifiedDictEntry(word: cleaned, phonetic: "", mean: "Looking up...", track: self.track)
-            self.lookupWordLabel.text = cleaned
-            self.lookupBadgeLabel.isHidden = true
-            self.lookupMeanLabel.text = "Looking up..."
-            self.lookupCard.isHidden = false
+            let tl = TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: self.track)
+            async let dictHits = TodaiiUnifiedAPIClient.shared.searchDictionary(query: cleaned, track: self.track)
+            async let googleRes: String? = try? TodaiiUnifiedAPIClient.shared.googleTranslate(text: cleaned, track: self.track, targetLang: tl)
 
-            self.lookupTask = Task { [weak self] in
-                guard let self = self else { return }
-                let hits = await TodaiiUnifiedAPIClient.shared.searchDictionary(query: cleaned, track: self.track)
-                guard !Task.isCancelled else { return }
-                let entry = hits.first ?? UnifiedDictEntry(
-                    word: cleaned,
-                    phonetic: "",
-                    mean: "Tap Save to keep '\(cleaned)' in your notebook.",
-                    track: self.track
-                )
-                await MainActor.run {
-                    guard !Task.isCancelled, self.lastLookedUpWord == cleaned else { return }
-                    self.currentLookupEntry = entry
-                    self.lookupWordLabel.text = entry.phonetic.isEmpty ? entry.word : "\(entry.word)  [\(entry.phonetic)]"
-                    if let badge = entry.levelBadge, !badge.isEmpty {
-                        self.lookupBadgeLabel.configure(text: badge, color: TagColorView.colorForLevelBadge(badge, track: self.track))
-                        self.lookupBadgeLabel.isHidden = false
-                    } else {
-                        self.lookupBadgeLabel.isHidden = true
-                    }
-                    self.lookupMeanLabel.text = entry.mean.isEmpty ? entry.extraNote : entry.mean
-                    self.lookupCard.isHidden = false
+            let hits = await dictHits
+            let translated = await googleRes
+            guard !Task.isCancelled else { return }
+
+            let firstHit = hits.first
+            let cleanTranslated = translated?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let mergedMean: String
+            if !cleanTranslated.isEmpty, let dictMean = firstHit?.mean, !dictMean.isEmpty, !dictMean.localizedCaseInsensitiveContains(cleanTranslated) {
+                mergedMean = "\(cleanTranslated)\n\(dictMean)"
+            } else if !cleanTranslated.isEmpty {
+                mergedMean = cleanTranslated
+            } else if let dictMean = firstHit?.mean, !dictMean.isEmpty {
+                mergedMean = dictMean
+            } else {
+                mergedMean = "Tap Save to keep '\(cleaned)' in your notebook."
+            }
+
+            let entry = UnifiedDictEntry(
+                word: firstHit?.word ?? cleaned,
+                phonetic: firstHit?.phonetic ?? "",
+                mean: mergedMean,
+                extraNote: firstHit?.extraNote ?? "Google Translate (\(tl))",
+                levelBadge: firstHit?.levelBadge,
+                examples: firstHit?.examples ?? [],
+                track: self.track
+            )
+
+            await MainActor.run {
+                guard !Task.isCancelled, self.activeLookupWord == cleaned else { return }
+                self.currentLookupEntry = entry
+                self.lookupWordLabel.text = entry.phonetic.isEmpty ? entry.word : "\(entry.word)  [\(entry.phonetic)]"
+                if let badge = entry.levelBadge, !badge.isEmpty {
+                    self.lookupBadgeLabel.configure(text: badge, color: TagColorView.colorForLevelBadge(badge, track: self.track))
+                    self.lookupBadgeLabel.isHidden = false
+                } else {
+                    self.lookupBadgeLabel.isHidden = true
                 }
+                self.lookupMeanLabel.text = entry.mean.isEmpty ? entry.extraNote : entry.mean
+                self.lookupCard.isHidden = false
             }
         }
-        lookupDebounceWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 
     @objc private func toggleFavorite() {

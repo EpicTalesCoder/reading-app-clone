@@ -161,7 +161,13 @@ private final class ExamRunnerVC: UIViewController {
             cfg.title = opt
             cfg.baseForegroundColor = MyThemes.shared.textColor
             cfg.cornerStyle = .medium
+            cfg.titleLineBreakMode = .byWordWrapping
             cfg.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var out = incoming
+                out.font = .systemFont(ofSize: 15, weight: .medium)
+                return out
+            }
             let btn = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in
                 self?.answerTapped(idx)
             })

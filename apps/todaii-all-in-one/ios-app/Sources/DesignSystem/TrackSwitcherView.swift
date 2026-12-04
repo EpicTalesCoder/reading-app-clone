@@ -17,9 +17,11 @@ final class TrackSwitcherButton: UIButton {
     private func setup() {
         var config = UIButton.Configuration.filled()
         config.cornerStyle = .capsule
-        config.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
-        config.imagePadding = 5
+        config.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 9, bottom: 5, trailing: 9)
+        config.imagePadding = 4
         configuration = config
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
         addTarget(self, action: #selector(handleTap), for: .touchUpInside)
         refreshAppearance()
     }
@@ -27,9 +29,10 @@ final class TrackSwitcherButton: UIButton {
     func refreshAppearance() {
         let track = TodaiiTrackManager.shared.currentTrack
         var config = configuration ?? UIButton.Configuration.filled()
-        config.title = "\(track.flagEmoji) \(track.displayName)"
+        config.title = "\(track.flagEmoji) \(track.shortBadge)"
         config.baseBackgroundColor = track.tintColor.withAlphaComponent(0.14)
         config.baseForegroundColor = track.tintColor
+        config.titleLineBreakMode = .byClipping
         let chevronCfg = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
         config.image = UIImage(systemName: "chevron.down", withConfiguration: chevronCfg)
         config.imagePlacement = .trailing
@@ -39,6 +42,7 @@ final class TrackSwitcherButton: UIButton {
             return out
         }
         configuration = config
+        sizeToFit()
     }
 
     @objc private func handleTap() {
@@ -124,9 +128,15 @@ private final class TrackRowCell: UITableViewCell {
 
         titleLabel.font = .systemFont(ofSize: 16, weight: .bold)
         titleLabel.textColor = MyThemes.shared.textColor
+        titleLabel.numberOfLines = 1
+        titleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.font = .systemFont(ofSize: 12, weight: .medium)
         subtitleLabel.textColor = MyThemes.shared.subtextColor
+        subtitleLabel.numberOfLines = 1
+        subtitleLabel.lineBreakMode = .byTruncatingTail
         statsLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        statsLabel.numberOfLines = 1
+        statsLabel.lineBreakMode = .byTruncatingTail
 
         let stack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel, statsLabel])
         stack.axis = .vertical

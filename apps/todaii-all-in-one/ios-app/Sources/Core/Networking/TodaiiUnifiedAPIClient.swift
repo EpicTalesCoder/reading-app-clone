@@ -258,16 +258,118 @@ final class TodaiiUnifiedAPIClient {
         throw URLError(.cannotParseResponse)
     }
 
+    static func effectiveTargetLanguage(for track: TodaiiTrack, requested: String? = nil) -> String {
+        let raw = (requested ?? MyUserDefault.shared.userLanguage)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let norm = raw.isEmpty ? "en" : raw
+        let src = track.googleTranslateSourceCode.lowercased()
+        let low = norm.lowercased()
+        if low == src || (src.hasPrefix("zh") && low.hasPrefix("zh")) {
+            return track == .english ? "vi" : "en"
+        }
+        return norm
+    }
+
+    static func chunkTextForTranslation(_ text: String, maxLength: Int = 900) -> [String] {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return [] }
+        guard cleaned.count > maxLength else { return [cleaned] }
+
+        var chunks: [String] = []
+        var current = ""
+        let paragraphs = cleaned.components(separatedBy: "\n")
+        for para in paragraphs {
+            let p = para.trimmingCharacters(in: .whitespacesAndNewlines)
+            if p.isEmpty { continue }
+            if p.count <= maxLength {
+                let candidate = current.isEmpty ? p : current + "\n" + p
+                if candidate.count <= maxLength {
+                    current = candidate
+                } else {
+                    if !current.isEmpty { chunks.append(current) }
+                    current = p
+                }
+            } else {
+                if !current.isEmpty {
+                    chunks.append(current)
+                    current = ""
+                }
+                var piece = ""
+                for ch in p {
+                    piece.append(ch)
+                    if piece.count >= maxLength || ((ch == "。" || ch == "." || ch == "!" || ch == "?") && piece.count >= maxLength / 2) {
+                        chunks.append(piece.trimmingCharacters(in: .whitespacesAndNewlines))
+                        piece = ""
+                    }
+                }
+                if !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    chunks.append(piece.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+        }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
+    }
+
+    static func parseGoogleTranslateResponse(data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        if let strArr = json as? [String] {
+            let joined = strArr.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            return joined.isEmpty ? nil : joined
+        }
+        if let arr = json as? [Any] {
+            if let first = arr.first as? [Any] {
+                if first.first is [Any] {
+                    let text = first.compactMap { ($0 as? [Any])?.first as? String }.joined()
+                    return text.isEmpty ? nil : text
+                }
+                let lines = arr.compactMap { ($0 as? [Any])?.first as? String }
+                if !lines.isEmpty {
+                    return lines.joined(separator: " ")
+                }
+            }
+        }
+        if let dict = json as? [String: Any],
+           let resp = dict["responseData"] as? [String: Any],
+           let txt = resp["translatedText"] as? String {
+            let trimmed = txt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return nil
+    }
+
+    private func formPercentEncoded(_ s: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    private func postTranslateForm(url: URL, queryText: String) async -> String? {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_1_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.1 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        req.httpBody = "q=\(formPercentEncoded(queryText))".data(using: .utf8)
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode) else {
+            return nil
+        }
+        return Self.parseGoogleTranslateResponse(data: data)
+    }
+
     // MARK: - Unified Dictionary (Word, Kanji/Hanzi, Grammar, Examples)
     func searchDictionary(query: String, track: TodaiiTrack) async -> [UnifiedDictEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         let cleanQuery = String(trimmed.prefix(64))
         let offlineHits = OfflineLookupCoordinator.shared.searchOffline(query: cleanQuery, track: track)
+        let targetLang = Self.effectiveTargetLanguage(for: track)
 
         switch track {
         case .japanese:
-            if let remote = await fetchMaziiDictionary(query: cleanQuery), !remote.isEmpty {
+            if let remote = await fetchMaziiDictionary(query: cleanQuery, targetLang: targetLang), !remote.isEmpty {
                 return remote
             }
             if !offlineHits.isEmpty {
@@ -280,7 +382,6 @@ final class TodaiiUnifiedAPIClient {
             if isSingleWord {
                 remoteEntries = await fetchEnglishDictionaryAPI(word: cleanQuery)
             }
-            let targetLang = MyUserDefault.shared.userLanguage
             if targetLang != "en" || remoteEntries.isEmpty {
                 if let translated = try? await googleTranslate(text: cleanQuery, track: .english, targetLang: targetLang),
                    !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -311,7 +412,7 @@ final class TodaiiUnifiedAPIClient {
             }
 
         case .chinese, .korean:
-            if let translated = try? await googleTranslate(text: cleanQuery, track: track),
+            if let translated = try? await googleTranslate(text: cleanQuery, track: track, targetLang: targetLang),
                !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if let first = offlineHits.first {
                     let combinedMean = first.mean.isEmpty ? translated : "\(translated)\n(\(first.mean))"
@@ -329,7 +430,7 @@ final class TodaiiUnifiedAPIClient {
                     word: cleanQuery,
                     phonetic: "",
                     mean: translated,
-                    extraNote: "Google Translate",
+                    extraNote: "Google Translate (\(targetLang))",
                     track: track
                 )]
             }
@@ -338,23 +439,22 @@ final class TodaiiUnifiedAPIClient {
         if !offlineHits.isEmpty {
             return offlineHits
         }
-        if let translated = try? await googleTranslate(text: cleanQuery, track: track),
+        if let translated = try? await googleTranslate(text: cleanQuery, track: track, targetLang: targetLang),
            !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return [UnifiedDictEntry(
                 word: cleanQuery,
                 phonetic: "",
                 mean: translated,
-                extraNote: "Google Translate",
+                extraNote: "Google Translate (\(targetLang))",
                 track: track
             )]
         }
         return []
     }
 
-    private func fetchMaziiDictionary(query: String) async -> [UnifiedDictEntry]? {
+    private func fetchMaziiDictionary(query: String, targetLang: String) async -> [UnifiedDictEntry]? {
         guard let url = try? makeURL("https://mazii.net/api/search") else { return nil }
-        let userLang = MyUserDefault.shared.userLanguage.lowercased()
-        let dictCode = (userLang == "vi") ? "javi" : "jaen"
+        let dictCode = targetLang.lowercased().hasPrefix("vi") ? "javi" : "jaen"
         let payload: [String: Any] = [
             "dict": dictCode,
             "type": "word",
@@ -446,20 +546,52 @@ final class TodaiiUnifiedAPIClient {
 
     // MARK: - Google Translate & Handwriting
     func googleTranslate(text: String, track: TodaiiTrack, targetLang: String? = nil) async throws -> String {
-        let tl = targetLang ?? MyUserDefault.shared.userLanguage
-        let url = try makeURL("https://translate.googleapis.com/translate_a/single", queryItems: [
-            URLQueryItem(name: "client", value: "gtx"),
-            URLQueryItem(name: "sl", value: track.googleTranslateSourceCode),
-            URLQueryItem(name: "tl", value: tl),
-            URLQueryItem(name: "dt", value: "t"),
-            URLQueryItem(name: "q", value: text)
-        ])
-        let (data, _) = try await session.data(from: url)
-        guard let arr = try JSONSerialization.jsonObject(with: data) as? [Any],
-              let sentences = arr.first as? [Any] else {
-            return ""
+        let sl = track.googleTranslateSourceCode
+        let tl = Self.effectiveTargetLanguage(for: track, requested: targetLang)
+        let chunks = Self.chunkTextForTranslation(text, maxLength: 900)
+        guard !chunks.isEmpty else { return "" }
+
+        var translatedChunks: [String] = []
+        for chunk in chunks {
+            if let c5URL = try? makeURL("https://clients5.google.com/translate_a/t", queryItems: [
+                URLQueryItem(name: "client", value: "dict-chrome-ex"),
+                URLQueryItem(name: "sl", value: sl),
+                URLQueryItem(name: "tl", value: tl)
+            ]),
+               let res = await postTranslateForm(url: c5URL, queryText: chunk) {
+                translatedChunks.append(res)
+                continue
+            }
+
+            if let gtxURL = try? makeURL("https://translate.googleapis.com/translate_a/single", queryItems: [
+                URLQueryItem(name: "client", value: "gtx"),
+                URLQueryItem(name: "sl", value: sl),
+                URLQueryItem(name: "tl", value: tl),
+                URLQueryItem(name: "dt", value: "t")
+            ]),
+               let res = await postTranslateForm(url: gtxURL, queryText: chunk) {
+                translatedChunks.append(res)
+                continue
+            }
+
+            if chunk.count <= 450,
+               let mmURL = try? makeURL("https://api.mymemory.translated.net/get", queryItems: [
+                   URLQueryItem(name: "q", value: chunk),
+                   URLQueryItem(name: "langpair", value: "\(sl)|\(tl)")
+               ]),
+               let (mmData, mmResp) = try? await session.data(from: mmURL),
+               let mmHttp = mmResp as? HTTPURLResponse,
+               (200...299).contains(mmHttp.statusCode),
+               let res = Self.parseGoogleTranslateResponse(data: mmData) {
+                translatedChunks.append(res)
+                continue
+            }
         }
-        return sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
+
+        guard !translatedChunks.isEmpty else {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+        return translatedChunks.joined(separator: "\n\n")
     }
 
     func recognizeHandwriting(strokes: [[[Int]]], track: TodaiiTrack) async throws -> [String] {

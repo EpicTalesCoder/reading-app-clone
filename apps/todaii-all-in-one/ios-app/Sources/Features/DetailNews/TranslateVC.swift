@@ -9,6 +9,7 @@ final class TranslateVC: UIViewController {
     private let detail: ResultDetail
     private let track: TodaiiTrack
     private var translatedText: String?
+    private var langItem: UIBarButtonItem?
 
     init(detail: ResultDetail, track: TodaiiTrack) {
         self.detail = detail
@@ -24,10 +25,15 @@ final class TranslateVC: UIViewController {
         view.backgroundColor = MyThemes.shared.backgroundColor
         bridge.attach(to: webView)
 
+        setupNavItems()
+
         statusLabel.font = .systemFont(ofSize: 13, weight: .medium)
         statusLabel.textColor = MyThemes.shared.subtextColor
-        statusLabel.numberOfLines = 0
-        statusLabel.text = "Translating sentences via Google Translate..."
+        statusLabel.numberOfLines = 1
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.adjustsFontSizeToFitWidth = true
+        statusLabel.minimumScaleFactor = 0.85
+        statusLabel.text = "Translating via Google Translate..."
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         webView.isOpaque = false
@@ -57,6 +63,39 @@ final class TranslateVC: UIViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private func setupNavItems() {
+        let retryItem = UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(retryTranslate))
+        let targetLang = TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: track)
+        let menu = buildLanguageMenu()
+        let langBtn = UIBarButtonItem(title: targetLang.uppercased(), image: nil, primaryAction: nil, menu: menu)
+        langItem = langBtn
+        navigationItem.rightBarButtonItems = [retryItem, langBtn]
+    }
+
+    private func buildLanguageMenu() -> UIMenu {
+        let options: [(String, String)] = [
+            ("vi", "Tiếng Việt (VI)"),
+            ("en", "English (EN)"),
+            ("ja", "日本語 (JA)"),
+            ("zh-CN", "中文 (ZH)"),
+            ("ko", "한국어 (KO)")
+        ]
+        let current = TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: track)
+        let actions = options.map { code, title in
+            UIAction(title: title, state: current == code ? .on : .off) { [weak self] _ in
+                MyUserDefault.shared.userLanguage = code
+                self?.langItem?.title = code.uppercased()
+                self?.langItem?.menu = self?.buildLanguageMenu()
+                self?.renderAndTranslate()
+            }
+        }
+        return UIMenu(title: "Target Language", children: actions)
+    }
+
+    @objc private func retryTranslate() {
+        renderAndTranslate()
+    }
+
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
@@ -72,11 +111,17 @@ final class TranslateVC: UIViewController {
         renderHTMLOnly()
     }
 
+    private func formattedTranslatedHTML(_ text: String) -> String {
+        text.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { "<p>\($0)</p>" }
+            .joined()
+    }
+
     private func renderHTMLOnly() {
         let isDark = MyThemes.shared.isDark(for: traitCollection)
-        let trContent = translatedText.map {
-            $0.replacingOccurrences(of: "\n", with: "<br>")
-        } ?? "Translating..."
+        let trContent = translatedText.map { formattedTranslatedHTML($0) } ?? "<p>Translating...</p>"
         let html = bridge.renderHTML(
             templateName: "translate",
             track: track,
@@ -88,15 +133,29 @@ final class TranslateVC: UIViewController {
 
     private func renderAndTranslate() {
         let plain = detail.textbody.todaiiPlainText
+        let tl = TodaiiUnifiedAPIClient.effectiveTargetLanguage(for: track)
+        translatedText = nil
+        statusLabel.text = "Translating (\(track.googleTranslateSourceCode) → \(tl))..."
         renderHTMLOnly()
 
         Task {
-            let translated = (try? await TodaiiUnifiedAPIClient.shared.googleTranslate(text: String(plain.prefix(1500)), track: track)) ?? "Translation unavailable offline."
-            await MainActor.run {
-                self.translatedText = translated
-                self.statusLabel.text = "Bilingual view (\(track.googleTranslateSourceCode) -> \(MyUserDefault.shared.userLanguage))"
-                let escaped = translated.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'").replacingOccurrences(of: "\n", with: "<br>")
-                self.webView.evaluateJavaScript("if(document.getElementById('tr')){document.getElementById('tr').innerHTML='\(escaped)';}", completionHandler: nil)
+            do {
+                let translated = try await TodaiiUnifiedAPIClient.shared.googleTranslate(
+                    text: String(plain.prefix(4000)),
+                    track: track,
+                    targetLang: tl
+                )
+                await MainActor.run {
+                    self.translatedText = translated
+                    self.statusLabel.text = "Google Translate (\(self.track.googleTranslateSourceCode) → \(tl))"
+                    self.renderHTMLOnly()
+                }
+            } catch {
+                await MainActor.run {
+                    self.translatedText = "Could not reach translation service. Tap refresh to try again."
+                    self.statusLabel.text = "Translation unavailable — check network & tap refresh"
+                    self.renderHTMLOnly()
+                }
             }
         }
     }
